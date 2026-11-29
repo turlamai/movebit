@@ -118,6 +118,20 @@ inline void strip_chrome(Window const& window) {
   }
 }
 
+/// The DPI scale of the window's monitor. AppWindow sizing takes PHYSICAL
+/// pixels while the XAML content below is laid out in DIPs, so every fixed
+/// card size must go through this (at 200% a raw pixel size halves the
+/// window and clips the card — found in the 2026-11-29 hands-on pass).
+inline double window_dpi_scale(Window const& window) {
+  try {
+    // AppWindow.Id().Value IS the top-level HWND (WinUI WindowId contract).
+    auto hwnd = reinterpret_cast<HWND>(window.AppWindow().Id().Value);
+    return static_cast<double>(::GetDpiForWindow(hwnd)) / 96.0;
+  } catch (...) {
+    return 1.0;
+  }
+}
+
 // WinUI desktop windows render a placeholder glyph in the title bar/taskbar
 // until SetIcon is called; the icon resource compiled into the exe (rivet's
 // windows-icon) does not flow through automatically. The resource carries the
@@ -173,7 +187,6 @@ struct ToastCard {
     root.BorderThickness(Thickness{1, 1, 1, 1});
     root.CornerRadius(CornerRadius{14, 14, 14, 14});
     root.Width(380);
-
     Controls::StackPanel body;
     body.Orientation(Controls::Orientation::Vertical);
     body.Padding(Thickness{24, 16, 20, 14});
@@ -245,7 +258,10 @@ struct ToastCard {
     content.Children().Append(body);
     window.Content(content);
 
-    position_card(window, 380, true);
+    // Card body is ~190 DIP tall; scale the physical window to it (window_dpi_scale).
+    int const toast_w = static_cast<int>(380 * window_dpi_scale(window));
+    window.AppWindow().Resize({toast_w, static_cast<int>(240 * window_dpi_scale(window))});
+    position_card(window, toast_w, true);
     window.Activate();
 
     if (!timer) {
@@ -342,7 +358,13 @@ struct MicroCard {
     root.Children().Append(body);
     window.Content(root);
 
-    position_card(window, 400, false);
+    // Three states rebuild in place; the tallest (running: heading, body,
+    // 144 DIP ring, button row) needs ~420 DIP. Scale the physical window
+    // to the DIP intent (window_dpi_scale).
+    double const micro_dp = window_dpi_scale(window);
+    int const micro_w = static_cast<int>(400 * micro_dp);
+    window.AppWindow().Resize({micro_w, static_cast<int>(460 * micro_dp)});
+    position_card(window, micro_w, false);
     window.Activate();
   }
 

@@ -309,25 +309,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      self?.model?.dismissAllPending()
                                  }))
         }
-        // Opt-in guided sessions (#94): only offered while a real cue is
-        // open, never as ambient entertainment.
-        if model.pendingCues.contains(where: { $0.kinds.contains(.micro) }) {
-            items.append(.separator)
-            items.append(.action(
-                label: L10n.t("tray.eyeRest"), identifier: "tray-eye-rest",
-                handler: { [weak self] in
-                    self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
-                                                eyes: true)
-                }))
-        }
-        if model.pendingCues.contains(where: { $0.kinds.contains(.sit) }) {
-            items.append(.action(
-                label: L10n.t("tray.stretch"), identifier: "tray-stretch",
-                handler: { [weak self] in
-                    self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
-                                                eyes: false)
-                }))
-        }
+        // Manual breaks are a standing tray entry (2026-11-26 contract
+        // 微休息: user-initiated; the prototype's tray() keeps them always
+        // reachable). With no open cue of the kind, 做好了 simply records
+        // nothing (the controller settles only the captured cue ids).
+        items.append(.separator)
+        items.append(.action(
+            label: L10n.t("tray.eyeRest"), identifier: "tray-eye-rest",
+            handler: { [weak self] in
+                self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
+                                            eyes: true)
+            }))
+        items.append(.action(
+            label: L10n.t("tray.stretch"), identifier: "tray-stretch",
+            handler: { [weak self] in
+                self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
+                                            eyes: false)
+            }))
         items.append(.separator)
         items.append(.action(label: model.paused.paused ? L10n.t("tray.resume") : L10n.t("tray.pause"),
                              identifier: "tray-pause",

@@ -32,10 +32,11 @@ struct TrayUi {
   std::function<void()> on_check_updates;
   std::function<void()> on_exit;
   // Mandatory reminder controls (#54): the companion is pointer-through, so
-  // Done / Later / Hide / Focus live here. Actions act on the newest open
-  // cue; they are only meaningful while a cue exists but stay enabled for
-  // simplicity — an action on no cue is a backend no-op.
+  // Done / confirm / Later / Hide / Focus live here. Actions act on the
+  // newest open cue; they are only meaningful while a cue exists but stay
+  // enabled for simplicity — an action on no cue is a backend no-op.
   std::function<void()> on_cue_done;
+  std::function<void()> on_cue_confirm;
   std::function<void()> on_cue_later;
   std::function<void()> on_cue_hide;
   std::function<void()> on_focus_toggle;
@@ -91,16 +92,17 @@ struct TrayUi {
   static constexpr UINT kCallbackMessage = WM_APP + 7;
   enum MenuId {
     kMenuOpen = 1,
-    kMenuPauseToggle = 2,
-    kMenuCheckUpdates = 3,
-    kMenuExit = 4,
-    kMenuCueDone = 5,
-    kMenuCueLater = 6,
-    kMenuCueHide = 7,
-    kMenuFocusToggle = 8,
-    kMenuMubiReset = 9,
-    kMenuEyeRest = 11,
-    kMenuStretch = 12
+    kMenuCueDone = 2,
+    kMenuCueConfirm = 3,
+    kMenuCueLater = 4,
+    kMenuCueHide = 5,
+    kMenuFocusToggle = 6,
+    kMenuPauseToggle = 7,
+    kMenuEyeRest = 8,
+    kMenuStretch = 9,
+    kMenuMubiReset = 10,
+    kMenuCheckUpdates = 11,
+    kMenuExit = 12
   };
 
   bool paused_ = false;
@@ -131,6 +133,9 @@ struct TrayUi {
         if (action) action();
       };
     };
+    // Order follows the prototype's tray() (2026-11-26 contract): open,
+    // the response items, focus, pause, the standing manual breaks, reset,
+    // check updates, exit.
     std::vector<TrayMenuItem> items = {
         TrayMenuItem(kMenuOpen, tray_wide(l10n::t("tray.open")),
                      bind(on_open)),
@@ -139,22 +144,31 @@ struct TrayUi {
       items.push_back(TrayMenuItem(
           kMenuCueDone, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done)));
       items.push_back(TrayMenuItem(
+          kMenuCueConfirm, tray_wide(l10n::t("tray.confirmIndividually")),
+          bind(on_cue_confirm)));
+      items.push_back(TrayMenuItem(
           kMenuCueLater, tray_wide(l10n::t("tray.cueLater")),
           bind(on_cue_later)));
       items.push_back(TrayMenuItem(
           kMenuCueHide, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide)));
     }
     items.push_back(TrayMenuItem(
-        kMenuMubiReset, tray_wide(l10n::t("tray.resetMubi")),
-        bind(on_mubi_reset)));
+        kMenuFocusToggle,
+        tray_wide(l10n::t(quiet_ ? "tray.focusOff" : "tray.focusOn")),
+        bind(on_focus_toggle)));
     items.push_back(TrayMenuItem(
         kMenuPauseToggle,
         tray_wide(l10n::t(paused_ ? "tray.resume" : "tray.pause")),
         bind(on_pause_toggle)));
+    // Manual breaks are a standing entry (contract 微休息: user-initiated),
+    // not gated on a pending cue; with no open cue 做好了 records nothing.
     items.push_back(TrayMenuItem(
-        kMenuFocusToggle,
-        tray_wide(l10n::t(quiet_ ? "tray.focusOff" : "tray.focusOn")),
-        bind(on_focus_toggle)));
+        kMenuEyeRest, tray_wide(l10n::t("tray.eyeRest")), bind(on_eye_rest)));
+    items.push_back(TrayMenuItem(
+        kMenuStretch, tray_wide(l10n::t("tray.stretch")), bind(on_stretch)));
+    items.push_back(TrayMenuItem(
+        kMenuMubiReset, tray_wide(l10n::t("tray.resetMubi")),
+        bind(on_mubi_reset)));
     items.push_back(TrayMenuItem(TrayMenuItem::Type::separator));
     items.push_back(TrayMenuItem(
         kMenuCheckUpdates, tray_wide(l10n::t("tray.checkUpdate")),

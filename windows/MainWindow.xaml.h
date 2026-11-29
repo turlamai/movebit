@@ -138,6 +138,8 @@ struct MainWindow : MainWindowT<MainWindow> {
   void AcknowledgePendingKinds(std::vector<std::string> const& kinds);
   void ShowCompanionMenu();
   void ConfirmQuit();
+  // Jumps the realized utility window to the About segment (tray 检查更新).
+  void ShowAboutSegment();
 };
 
 }  // namespace winrt::RivetHost::implementation
