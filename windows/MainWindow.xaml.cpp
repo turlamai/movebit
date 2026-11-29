@@ -1521,16 +1521,19 @@ void MainWindow::InitTray() {
       (void)api_->abandon_cue_async(id, [](rivet_app::Result<void>) {});
     }
   };
-  // Opt-in guided sessions (#94): sleep/rest cards only on explicit request.
+  // Manual breaks are user-initiated any time (2026-11-26 contract 微休息);
+  // with no open cue, Show(…, 0) never settles a completion.
   tray_.on_eye_rest = [this]() {
-    if (model_.pending_cues.empty()) return;
-    micro_.Show(20, l10n::t("tray.eyeRest"), l10n::t("micro.hint"),
-                model_.pending_cues.back().id);
+    auto const id = model_.pending_cues.empty()
+                        ? 0
+                        : model_.pending_cues.back().id;
+    micro_.Show(20, l10n::t("tray.eyeRest"), l10n::t("micro.hint"), id);
   };
   tray_.on_stretch = [this]() {
-    if (model_.pending_cues.empty()) return;
-    micro_.Show(120, l10n::t("stretch.title"), l10n::t("stretch.hint"),
-                model_.pending_cues.back().id);
+    auto const id = model_.pending_cues.empty()
+                        ? 0
+                        : model_.pending_cues.back().id;
+    micro_.Show(120, l10n::t("stretch.title"), l10n::t("stretch.hint"), id);
   };
   // Free drag (issue #104): dragging Mubi persists the normalized position
   // through the same config RPC; the tray Reset action clears it.
@@ -1540,10 +1543,11 @@ void MainWindow::InitTray() {
       d.companion_free_y = y;
     });
   };
+  // The tray entry points at the in-app updater surface (About segment),
+  // like the prototype's tray() and the macOS menu — not a browser link.
   tray_.on_check_updates = [this]() {
-    ::ShellExecuteW(nullptr, L"open",
-                    L"https://github.com/turlamai/movebit/releases/latest",
-                    nullptr, nullptr, SW_SHOWNORMAL);
+    BringToForeground();
+    ShowAboutSegment();
   };
   // Mandatory reminder controls (#54, 2026-11-15 wording): the response
   // items act on the whole merged invitation.
@@ -1552,6 +1556,7 @@ void MainWindow::InitTray() {
     companion_.ShowAck();
     RefreshTrayState();
   };
+  tray_.on_cue_confirm = [this]() { companion_.ExpandPartialChecklist(); };
   tray_.on_cue_later = [this]() {
     SnoozeAllPending();
     RefreshTrayState();
@@ -1681,52 +1686,76 @@ void MainWindow::AcknowledgePendingKinds(
 // The pet's ••• button: the same compact menu as the tray, popped at the
 // pet (TrackPopupMenu with the foreground quirk workaround for the
 // NOACTIVATE surface).
+namespace {
+
+// Semantic command ids. The menu once matched its handler switch by
+// positional luck; reordering the items silently misrouted every action
+// (found in the 2026-11-29 hands-on pass). Commands are named now.
+enum MenuCmd : UINT {
+  kMenuOpen = 1,
+  kMenuCueDone,
+  kMenuCueConfirm,
+  kMenuCueLater,
+  kMenuCueHide,
+  kMenuFocus,
+  kMenuPause,
+  kMenuEyeRest,
+  kMenuStretch,
+  kMenuResetMubi,
+  kMenuCheckUpdate,
+  kMenuExit,
+  kMenuBackToDesktop,
+};
+
+}  // namespace
+
 void MainWindow::ShowCompanionMenu() {
   if (companion_.NativeWindow() == nullptr) return;
   HMENU menu = ::CreatePopupMenu();
-  UINT id = 1;
-  auto add = [&](wchar_t const* label, bool enabled) {
+  auto add = [&](wchar_t const* label, bool enabled, UINT cmd) {
     MENUITEMINFOW item{sizeof(MENUITEMINFOW)};
     item.fMask = MIIM_ID | MIIM_STRING | MIIM_STATE;
     item.dwTypeData = const_cast<LPWSTR>(label);
     item.cch = static_cast<UINT>(wcslen(label));
-    item.wID = id++;
+    item.wID = cmd;
     item.fState = enabled ? MF_ENABLED : MF_GRAYED;
     ::InsertMenuItemW(menu, UINT_MAX, TRUE, &item);
   };
   auto add_separator = [&]() {
     ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   };
-  add(winrt::to_hstring(l10n::t("tray.open")).c_str(), TRUE);
+  add(winrt::to_hstring(l10n::t("tray.open")).c_str(), TRUE, kMenuOpen);
   if (!model_.pending_cues.empty()) {
     add_separator();
-    add(winrt::to_hstring(l10n::t("tray.cueDone")).c_str(), TRUE);
-    add(winrt::to_hstring(l10n::t("tray.confirmIndividually")).c_str(), TRUE);
-    add(winrt::to_hstring(l10n::t("tray.cueLater")).c_str(), TRUE);
-    add(winrt::to_hstring(l10n::t("tray.cueHide")).c_str(), TRUE);
+    add(winrt::to_hstring(l10n::t("tray.cueDone")).c_str(), TRUE, kMenuCueDone);
+    add(winrt::to_hstring(l10n::t("tray.confirmIndividually")).c_str(), TRUE,
+        kMenuCueConfirm);
+    add(winrt::to_hstring(l10n::t("tray.cueLater")).c_str(), TRUE,
+        kMenuCueLater);
+    add(winrt::to_hstring(l10n::t("tray.cueHide")).c_str(), TRUE, kMenuCueHide);
   }
   add_separator();
   add(winrt::to_hstring(l10n::t(model_.quiet ? "tray.focusOff"
                                              : "tray.focusOn")).c_str(),
-      TRUE);
+      TRUE, kMenuFocus);
   add(winrt::to_hstring(l10n::t(model_.is_paused() ? "tray.resume"
                                                    : "tray.pause")).c_str(),
-      TRUE);
+      TRUE, kMenuPause);
   add_separator();
-  bool has_micro = false;
-  bool has_sit = false;
-  for (auto const& cue : model_.pending_cues) {
-    for (auto const& kind : cue.kinds) {
-      has_micro = has_micro || kind == rivet_app::ReminderKind::micro;
-      has_sit = has_sit || kind == rivet_app::ReminderKind::sit;
-    }
-  }
-  add(winrt::to_hstring(l10n::t("tray.eyeRest")).c_str(), has_micro);
-  add(winrt::to_hstring(l10n::t("tray.stretch")).c_str(), has_sit);
-  add(winrt::to_hstring(l10n::t("tray.resetMubi")).c_str(), TRUE);
+  // Manual breaks are a standing tray entry (2026-11-26 contract 微休息,
+  // prototype tray()): always offered, not gated on a pending cue. With no
+  // open cue of the kind, 做好了 records nothing (Show(…, 0) never settles).
+  add(winrt::to_hstring(l10n::t("tray.eyeRest")).c_str(), TRUE, kMenuEyeRest);
+  add(winrt::to_hstring(l10n::t("tray.stretch")).c_str(), TRUE, kMenuStretch);
+  add(winrt::to_hstring(l10n::t("tray.resetMubi")).c_str(), TRUE,
+      kMenuResetMubi);
   add_separator();
-  add(winrt::to_hstring(l10n::t("tray.exit")).c_str(), TRUE);
-  add(winrt::to_hstring(l10n::t("tray.backToDesktop")).c_str(), TRUE);
+  add(winrt::to_hstring(l10n::t("tray.checkUpdate")).c_str(), TRUE,
+      kMenuCheckUpdate);
+  add_separator();
+  add(winrt::to_hstring(l10n::t("tray.exit")).c_str(), TRUE, kMenuExit);
+  add(winrt::to_hstring(l10n::t("tray.backToDesktop")).c_str(), TRUE,
+      kMenuBackToDesktop);
 
   RECT const pet_rect = companion_.WindowRect();
   POINT anchor{pet_rect.left + (pet_rect.right - pet_rect.left) / 2,
@@ -1741,18 +1770,18 @@ void MainWindow::ShowCompanionMenu() {
     return model_.pending_cues.empty() ? 0 : model_.pending_cues.back().id;
   };
   switch (chosen) {
-    case 1: BringToForeground(); break;
-    case 3:
+    case kMenuOpen: BringToForeground(); break;
+    case kMenuCueDone:
       AcknowledgeAllPending();
       companion_.ShowAck();
       RefreshTrayState();
       break;
-    case 4:
+    case kMenuCueConfirm:
       companion_.ExpandPartialChecklist();
       break;
-    case 5: SnoozeAllPending(); RefreshTrayState(); break;
-    case 6: DismissAllPending(); RefreshTrayState(); break;
-    case 8: {
+    case kMenuCueLater: SnoozeAllPending(); RefreshTrayState(); break;
+    case kMenuCueHide: DismissAllPending(); RefreshTrayState(); break;
+    case kMenuFocus: {
       auto const next = !model_.quiet;
       (void)api_->set_quiet_async(next, [](rivet_app::Result<void>) {});
       model_.quiet = next;
@@ -1760,23 +1789,36 @@ void MainWindow::ShowCompanionMenu() {
       RefreshTrayState();
       break;
     }
-    case 9: TogglePause(); break;
-    case 11:
-      if (has_micro && newest_cue_id() != 0) {
-        micro_.Show(20, l10n::t("tray.eyeRest"), l10n::t("micro.hint"),
-                    newest_cue_id());
-      }
+    case kMenuPause: TogglePause(); break;
+    case kMenuEyeRest:
+      micro_.Show(20, l10n::t("tray.eyeRest"), l10n::t("micro.hint"),
+                  newest_cue_id());
       break;
-    case 12:
-      if (has_sit && newest_cue_id() != 0) {
-        micro_.Show(120, l10n::t("stretch.title"), l10n::t("stretch.hint"),
-                    newest_cue_id());
-      }
+    case kMenuStretch:
+      micro_.Show(120, l10n::t("stretch.title"), l10n::t("stretch.hint"),
+                  newest_cue_id());
       break;
-    case 13: companion_.ResetHome(); break;
-    case 15: ConfirmQuit(); break;
-    default: break;  // 16 = 返回桌面: closes the menu only
+    case kMenuResetMubi: companion_.ResetHome(); break;
+    case kMenuCheckUpdate:
+      BringToForeground();
+      ShowAboutSegment();
+      break;
+    case kMenuExit: ConfirmQuit(); break;
+    default: break;  // kMenuBackToDesktop: closes the menu only
   }
+}
+
+// Tray 检查更新 lands the utility window on the About segment (the
+// prototype's tray entry points at the updater surface, not a dialog).
+void MainWindow::ShowAboutSegment() {
+  SegToday().IsChecked(false);
+  SegHistory().IsChecked(false);
+  SegSettings().IsChecked(false);
+  SegAbout().IsChecked(true);
+  PageToday().Visibility(Visibility::Collapsed);
+  PageHistory().Visibility(Visibility::Collapsed);
+  PageSettings().Visibility(Visibility::Collapsed);
+  PageAbout().Visibility(Visibility::Visible);
 }
 
 // 退出必须确认（2026-11-15 contract）: quitting stops every reminder.

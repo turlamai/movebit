@@ -32,14 +32,29 @@ struct OnboardingWizard {
     window = Window{};
     window.Title(winrt::to_hstring(l10n::t("ob.title")));
     apply_window_icon(window);
-    window.AppWindow().Resize({460, 520});
+    // AppWindow sizing takes PHYSICAL pixels: scale the 460x700 DIP intent
+    // by the window's DPI. Found in the 2026-11-29 hands-on pass on a 200%
+    // display — the fixed pixel size halved the window and clipped the
+    // start button below the fold (the e2e suite never clicks onboarding).
+    // The hello stack (glyph, hello, wrapped line, pat hint, privacy, start
+    // button) needs ~660 DIP.
+    double ob_dp = 1.0;
+    try {
+      // AppWindow.Id().Value IS the top-level HWND (WinUI WindowId contract).
+      auto hwnd = reinterpret_cast<HWND>(window.AppWindow().Id().Value);
+      ob_dp = static_cast<double>(::GetDpiForWindow(hwnd)) / 96.0;
+    } catch (...) {
+    }
+    int const ob_w = static_cast<int>(460 * ob_dp);
+    int const ob_h = static_cast<int>(700 * ob_dp);
+    window.AppWindow().Resize({ob_w, ob_h});
     try {
       auto const area = Microsoft::UI::Windowing::DisplayArea::GetFromWindowId(
           window.AppWindow().Id(),
           Microsoft::UI::Windowing::DisplayAreaFallback::Nearest);
       auto const wa = area.WorkArea();
-      window.AppWindow().Move({wa.X + std::max(0, (wa.Width - 460) / 2),
-                               wa.Y + std::max(0, (wa.Height - 520) / 3)});
+      window.AppWindow().Move({wa.X + std::max(0, (wa.Width - ob_w) / 2),
+                               wa.Y + std::max(0, (wa.Height - ob_h) / 3)});
     } catch (...) {
     }
 

@@ -1,6 +1,35 @@
 # Changelog
 
-## [0.1.0] - unreleased
+## [0.1.1] - 2026-11-29
+
+### Changed
+
+- **Prototype alignment lands in the hosts (issue #177).** Every host text
+  style meets the 12 design-unit floor now (22 SwiftUI and 30 WinUI sizes
+  were below it), the micro-break countdown ring from the 2026-11-28
+  prototype revision (#182) replaces the linear bar on both platforms —
+  track circle, accent arc sweeping clockwise from 12 o'clock, tabular
+  seconds centered inside, remaining time computed from the deadline — and
+  the Windows micro-break card now implements the same three-state contract
+  as macOS (invite / running / ended, explicit opt-in start, stop and
+  tuck-away never record completion, and the ended card keeps its in-place
+  做好了 confirm instead of auto-hiding after 60 s). The prototype DOM
+  interaction regression runs in CI via the new `prototype-interaction` job.
+
+- **Windows surfaces actually render on scaled displays (found in the
+  2026-11-29 hands-on pass at 200% scaling).** The welcome window, the cue
+  toast and the micro-break card sized themselves in physical pixels, so at
+  200% the welcome window was half size and its start button sat below the
+  fold — window sizing now follows the monitor DPI. The micro-break card
+  had never rendered at all: `Fill='None'` is not a valid XAML brush string
+  and the glyph parse exception was swallowed at the tray callback
+  boundary. Tray menus now dispatch by semantic command ids (a reorder had
+  silently misrouted every action), the manual 20-second eye rest and
+  2-minute stretch are standing tray entries on both platforms (with no
+  open cue, 做好了 records nothing), and the tray 检查更新 opens the
+  in-app About surface like macOS instead of a browser link.
+
+## [0.1.0] - 2026-11-20
 
 Version numbering restarts here per the family reset discipline: the
 Rivet-era releases v0.0.1–v0.0.10 and the Avalonia-era v0.1.0–v0.5.0, and
@@ -47,18 +76,6 @@ macOS + Windows product.
   water gradient from the design tokens (`cue.water.soft` → `cue.water.deep`);
   the cream character reads clearly in the Dock, taskbar and tray at every
   size.
-
-- **Prototype alignment lands in the hosts (issue #177).** Every host text
-  style meets the 12 design-unit floor now (22 SwiftUI and 30 WinUI sizes
-  were below it), the micro-break countdown ring from the 2026-11-28
-  prototype revision (#182) replaces the linear bar on both platforms —
-  track circle, accent arc sweeping clockwise from 12 o'clock, tabular
-  seconds centered inside, remaining time computed from the deadline — and
-  the Windows micro-break card now implements the same three-state contract
-  as macOS (invite / running / ended, explicit opt-in start, stop and
-  tuck-away never record completion, and the ended card keeps its in-place
-  做好了 confirm instead of auto-hiding after 60 s). The prototype DOM
-  interaction regression runs in CI via the new `prototype-interaction` job.
 
 ## 0.0.10 (2026-11-10)
 
