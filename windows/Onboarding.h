@@ -72,12 +72,12 @@ struct OnboardingWizard {
     line.HorizontalAlignment(HorizontalAlignment::Center);
     root.Children().Append(line);
 
-    auto pat_hint = make_text(winrt::to_hstring(l10n::t("ob.patHint")), 11.5,
+    auto pat_hint = make_text(winrt::to_hstring(l10n::t("ob.patHint")), 12,
                               false, "#655F55");
     pat_hint.TextWrapping(TextWrapping::Wrap);
     pat_hint.HorizontalAlignment(HorizontalAlignment::Center);
     root.Children().Append(pat_hint);
-    auto privacy = make_text(winrt::to_hstring(l10n::t("ob.privacy")), 11.5,
+    auto privacy = make_text(winrt::to_hstring(l10n::t("ob.privacy")), 12,
                              false, "#A39B8D");
     privacy.HorizontalAlignment(HorizontalAlignment::Center);
     root.Children().Append(privacy);

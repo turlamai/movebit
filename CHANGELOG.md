@@ -48,6 +48,18 @@ macOS + Windows product.
   the cream character reads clearly in the Dock, taskbar and tray at every
   size.
 
+- **Prototype alignment lands in the hosts (issue #177).** Every host text
+  style meets the 12 design-unit floor now (22 SwiftUI and 30 WinUI sizes
+  were below it), the micro-break countdown ring from the 2026-11-28
+  prototype revision (#182) replaces the linear bar on both platforms —
+  track circle, accent arc sweeping clockwise from 12 o'clock, tabular
+  seconds centered inside, remaining time computed from the deadline — and
+  the Windows micro-break card now implements the same three-state contract
+  as macOS (invite / running / ended, explicit opt-in start, stop and
+  tuck-away never record completion, and the ended card keeps its in-place
+  做好了 confirm instead of auto-hiding after 60 s). The prototype DOM
+  interaction regression runs in CI via the new `prototype-interaction` job.
+
 ## 0.0.10 (2026-11-10)
 
 The pet-contract release: reminders become persistent, topmost and

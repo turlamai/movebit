@@ -35,14 +35,14 @@
 
 ## 复现方式
 
-使用 `tests/package.json` 锁定的开发依赖与符合 engines 的 Node.js：
+使用 `package.json` 与 `package-lock.json` 锁定的开发依赖（仅测试用，非产品运行时依赖）和符合 engines 的 Node.js：
 
 ```sh
-npm --prefix tests install
-npm --prefix tests test
+npm --prefix design/tests ci
+npm --prefix design/tests test
 ```
 
-本次实际使用 Node.js 26.12.0，依赖仅安装在系统临时目录，使用以下调用运行相同测试，没有为产品添加运行时依赖：
+CI 在 `prototype-interaction` 任务中运行同一命令（issue #177）。本次实际使用 Node.js 26.12.0，本地核查时依赖仅安装在系统临时目录，使用以下调用运行相同测试：
 
 ```sh
 NODE_PATH=/tmp/movebit-interaction-check/node_modules node tests/interaction.test.cjs

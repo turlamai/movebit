@@ -50,7 +50,7 @@ struct OnboardingView: View {
             Spacer(minLength: 14)
 
             Text(L10n.t("ob.patHint"))
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .foregroundColor(Palette.inkSecondary)
                 .multilineTextAlignment(.center)
                 .lineSpacing(3)
@@ -58,7 +58,7 @@ struct OnboardingView: View {
                 .padding(.top, 4)
 
             Text(L10n.t("ob.privacy"))
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .foregroundColor(Palette.inkMuted)
 
             Button {

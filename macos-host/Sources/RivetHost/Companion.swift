@@ -612,7 +612,7 @@ struct CompanionInvitationCard: View {
                         onHideThis?()
                     } label: {
                         Image(systemName: "xmark")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(mutedColor)
                             .frame(width: 22, height: 22)
                             .background(Circle().fill(Color.primary.opacity(0.06)))
@@ -677,7 +677,7 @@ struct CompanionInvitationCard: View {
                         .buttonStyle(.plain)
                         .disabled(selected.isEmpty)
                         Text(L10n.t("invite.partialNote"))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundColor(mutedColor)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -691,7 +691,7 @@ struct CompanionInvitationCard: View {
                             Text(L10n.t("invite.partial"))
                                 .font(.system(size: 12.5, weight: .medium))
                             Image(systemName: "plus")
-                                .font(.system(size: 10, weight: .semibold))
+                                .font(.system(size: 12, weight: .semibold))
                         }
                         .foregroundColor(mutedColor)
                     }
