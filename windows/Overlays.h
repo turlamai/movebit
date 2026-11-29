@@ -70,16 +70,6 @@ inline Controls::Button make_button(winrt::hstring const& content,
   return button;
 }
 
-inline Controls::ProgressBar make_progress(char const* fill_hex) {
-  Controls::ProgressBar bar;
-  bar.Maximum(1.0);
-  bar.Value(0.0);
-  bar.Foreground(brush_from(fill_hex));
-  bar.Background(brush_from("#EAE6DC"));
-  bar.CornerRadius(CornerRadius{2, 2, 2, 2});
-  return bar;
-}
-
 inline Microsoft::UI::Dispatching::DispatcherQueue ui_queue() {
   return Microsoft::UI::Dispatching::DispatcherQueue::GetForCurrentThread();
 }
@@ -296,122 +286,112 @@ struct ToastCard {
   }
 };
 
-// ---- micro eye-rest card -------------------------------------------------------
-// Small top-center card with a shrinking progress bar: rest your eyes while
-// it runs. Finishing the timer is NOT an acknowledgment (the user may have
-// ignored it): Done is a tray action. Clicking ends it early as a Hide.
-// Never locks, never steals focus, silent by design.
+// ---- micro break window -------------------------------------------------------
+// Three real states per the 2026-11-15/26 contract, mirroring SwiftUI
+// MicroPanelController: invite (开始), running (deadline-based countdown
+// ring), ended (in-place 做好了). Starting is explicit opt-in (#94);
+// stopping, tucking away and window close never record completion; the
+// countdown ending keeps the card open for the explicit confirm instead of
+// auto-hiding. Never fullscreen, never locks, silent by design.
 
 struct MicroCard {
+  enum class Phase { invite, running, ended };
+
   Window window{nullptr};
-  Controls::ProgressBar bar{nullptr};
-  Controls::TextBlock hint{nullptr};
-  Controls::Button start_button{nullptr};
-  bool started = false;
-  double progress = 1.0;
-  std::int64_t total_ms = 1000;
+  Controls::StackPanel body{nullptr};
+  Shapes::Path ring_arc{nullptr};
+  Controls::TextBlock countdown{nullptr};
+  Phase phase = Phase::invite;
+  bool eyes = true;
+  std::int64_t seconds = 20;
+  std::int64_t remaining = 20;
   std::int64_t cue_id = 0;
+  std::string title;
+  std::string invite_hint;
+  std::chrono::steady_clock::time_point deadline{};
   std::function<void(std::int64_t)> on_done;
   std::function<void(std::int64_t)> on_hide;
   Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
-  Microsoft::UI::Dispatching::DispatcherQueueTimer hide_timer{nullptr};
 
-  void Show(std::int64_t duration_seconds, std::string const& title,
+  void Show(std::int64_t duration_seconds, std::string const& title_text,
             std::string const& hint_text, std::int64_t id) {
     Dismiss();
     cue_id = id;
+    title = title_text;
+    invite_hint = hint_text;
+    eyes = duration_seconds < 120;
+    seconds = eyes ? 20 : 120;
+    remaining = seconds;
+    phase = Phase::invite;
     window = Window{};
     strip_chrome(window);
 
     Controls::Grid root;
-    root.Background(brush_from("#FFFFFF"));
+    root.Background(brush_from("#FFFDFB"));
     root.BorderBrush(brush_from("#EAE2D6"));
     root.BorderThickness(Thickness{1, 1, 1, 1});
-    root.CornerRadius(CornerRadius{18, 18, 18, 18});
+    root.CornerRadius(CornerRadius{14, 14, 14, 14});
     root.Width(400);
 
-    Controls::StackPanel body;
+    body = Controls::StackPanel{};
     body.Orientation(Controls::Orientation::Vertical);
-    body.Padding(Thickness{26, 18, 26, 18});
-    body.Spacing(5);
-
-    Controls::StackPanel head;
-    head.Orientation(Controls::Orientation::Horizontal);
-    head.Spacing(10);
-    head.Children().Append(make_health_glyph(HealthGlyph::eyes, 20,
-                                             L"#26241F", 1.5));
-    auto title_block = make_text(wide(title), 18, true, "#26241F");
-    title_block.HorizontalAlignment(HorizontalAlignment::Left);
-    head.Children().Append(title_block);
-    body.Children().Append(head);
-
-    hint = make_text(winrt::to_hstring(hint_text), 11.5, false, "#A39B8D");
-    hint.HorizontalAlignment(HorizontalAlignment::Left);
-    body.Children().Append(hint);
-
-    bar = make_progress("#C25E3E");
-    bar.Value(0.0);
-    body.Children().Append(bar);
-
-    start_button = make_button(winrt::to_hstring(l10n::t("micro.start")),
-                               "#C25E3E", "#FFFFFF", false);
-    start_button.HorizontalAlignment(HorizontalAlignment::Left);
-    start_button.Margin(Thickness{0, 6, 0, 0});
-    start_button.Click([this](IInspectable const&, RoutedEventArgs const&) {
-      StartTapped();
-    });
-    body.Children().Append(start_button);
-
-    auto done = make_button(winrt::to_hstring(l10n::t("micro.done")),
-                            "#F3EEE3", "#26241F", false);
-    done.HorizontalAlignment(HorizontalAlignment::Left);
-    done.Margin(Thickness{0, 6, 0, 0});
-    done.Click([this](IInspectable const&, RoutedEventArgs const&) {
-      DoneTapped();
-    });
-    body.Children().Append(done);
-
-    auto hide = make_button(winrt::to_hstring(l10n::t("notif.hide")),
-                            "#FFFDFB", "#26241F", true);
-    hide.HorizontalAlignment(HorizontalAlignment::Left);
-    hide.Margin(Thickness{0, 6, 0, 0});
-    hide.Click([this](IInspectable const&, RoutedEventArgs const&) {
-      HideTapped();
-    });
-    body.Children().Append(hide);
+    body.Padding(Thickness{24, 18, 24, 18});
+    body.Spacing(8);
+    build_body();
 
     root.Children().Append(body);
     window.Content(root);
 
-    total_ms = std::max<std::int64_t>(1, duration_seconds) * 1000;
-    progress = 0.0;
-    started = false;
     position_card(window, 400, false);
     window.Activate();
   }
 
-  /// Explicit opt-in (#94): the countdown only runs after Start.
+  /// 开始: the countdown runs by deadline, not by decrement (contract
+  /// 倒计时按截止时间计算).
   void StartTapped() {
-    if (started) return;
-    started = true;
-    progress = 1.0;
-    if (bar) bar.Value(progress);
-    if (start_button) start_button.Visibility(Visibility::Collapsed);
+    if (phase != Phase::invite && phase != Phase::ended) return;
+    phase = Phase::running;
+    remaining = seconds;
+    deadline = std::chrono::steady_clock::now() +
+               std::chrono::seconds(seconds);
+    build_body();
+    if (timer) timer.Stop();
     timer = make_timer(std::chrono::milliseconds(250), true, [this] {
-      progress = std::max(0.0, progress - 250.0 / total_ms);
-      if (bar) bar.Value(progress);
-      if (progress <= 0.0) {
+      auto left = std::chrono::duration_cast<std::chrono::seconds>(
+                      deadline - std::chrono::steady_clock::now())
+                      .count();
+      remaining = std::max<std::int64_t>(0, left);
+      if (countdown)
+        countdown.Text(winrt::to_hstring(static_cast<std::int32_t>(remaining)));
+      if (ring_arc)
+        ring_arc.Data(arc_geometry(
+            static_cast<double>(remaining) / static_cast<double>(seconds)));
+      if (remaining <= 0) {
+        // In-place confirm (contract: 结束后保留原地确认，不自动算完成、
+        // 不要求去托盘). No auto-close, no completion claim.
         timer.Stop();
-        if (hint) hint.Text(winrt::to_hstring(l10n::t("micro.finishedHint")));
-        // Hide the finished card later without claiming completion; the cue
-        // stays open for the tray's explicit Done.
-        hide_timer = make_timer(std::chrono::seconds(60), false, [this] {
-          HideTapped();
-        });
-        hide_timer.Start();
+        phase = Phase::ended;
+        build_body();
       }
     });
     timer.Start();
+  }
+
+  /// 停止计时: back to the invite, nothing recorded.
+  void StopTapped() {
+    if (timer) timer.Stop();
+    phase = Phase::invite;
+    remaining = seconds;
+    build_body();
+  }
+
+  /// 改为 20 秒护眼 / 改为 2 分钟拉伸: invite-state kind switch.
+  void SwitchTapped() {
+    if (phase != Phase::invite) return;
+    eyes = !eyes;
+    seconds = eyes ? 20 : 120;
+    remaining = seconds;
+    build_body();
   }
 
   void DoneTapped() {
@@ -429,15 +409,210 @@ struct MicroCard {
   void Dismiss() {
     cue_id = 0;
     if (timer) timer.Stop();
-    if (hide_timer) hide_timer.Stop();
     if (window) {
       window.Close();
       window = {nullptr};
-      bar = {nullptr};
-      hint = {nullptr};
-      start_button = {nullptr};
-      started = false;
+      body = {nullptr};
+      ring_arc = {nullptr};
+      countdown = {nullptr};
     }
+  }
+
+private:
+  Controls::StackPanel button_row(std::initializer_list<Controls::Button> buttons) {
+    Controls::StackPanel row;
+    row.Orientation(Controls::Orientation::Horizontal);
+    row.HorizontalAlignment(HorizontalAlignment::Left);
+    row.Spacing(8);
+    for (auto const& button : buttons) row.Children().Append(button);
+    return row;
+  }
+
+  Controls::Button primary_button(char const* key,
+                                  void (MicroCard::*handler)()) {
+    auto button = make_button(winrt::to_hstring(l10n::t(key)),
+                              "#C25E3E", "#FFFFFF", false);
+    button.HorizontalAlignment(HorizontalAlignment::Left);
+    button.Click([this, handler](IInspectable const&, RoutedEventArgs const&) {
+      (this->*handler)();
+    });
+    return button;
+  }
+
+  Controls::Button quiet_button(char const* key,
+                                void (MicroCard::*handler)()) {
+    auto button = make_button(winrt::to_hstring(l10n::t(key)),
+                              "#F3EEE3", "#26241F", false);
+    button.HorizontalAlignment(HorizontalAlignment::Left);
+    button.Click([this, handler](IInspectable const&, RoutedEventArgs const&) {
+      (this->*handler)();
+    });
+    return button;
+  }
+
+  /// Rebuilds the card content for the current phase (prototype micro()).
+  void build_body() {
+    if (!body) return;
+    body.Children().Clear();
+
+    Controls::StackPanel head;
+    head.Orientation(Controls::Orientation::Horizontal);
+    head.Spacing(10);
+    head.Children().Append(make_health_glyph(HealthGlyph::eyes, 20,
+                                             L"#26241F", 1.5));
+    head.Children().Append(
+        make_text(wide(title), 18, true, "#26241F"));
+    body.Children().Append(head);
+
+    auto heading = make_text(winrt::to_hstring(l10n::t(heading_key())), 16,
+                             true, "#26241F");
+    heading.HorizontalAlignment(HorizontalAlignment::Left);
+    body.Children().Append(heading);
+
+    auto body_text = make_text(winrt::to_hstring(l10n::t(body_key())), 12,
+                               false, "#6E6A5E");
+    body_text.HorizontalAlignment(HorizontalAlignment::Left);
+    body.Children().Append(body_text);
+
+    if (phase == Phase::running) {
+      body.Children().Append(ring());
+    }
+    if (phase == Phase::invite) {
+      auto hint = make_text(winrt::to_hstring(invite_hint), 12, false,
+                            "#6E6A5E");
+      hint.HorizontalAlignment(HorizontalAlignment::Left);
+      body.Children().Append(hint);
+      body.Children().Append(button_row({
+          primary_button("micro.start", &MicroCard::StartTapped),
+          quiet_button("micro.tuckAway", &MicroCard::HideTapped),
+      }));
+      Controls::StackPanel switch_row;
+      switch_row.Orientation(Controls::Orientation::Horizontal);
+      switch_row.HorizontalAlignment(HorizontalAlignment::Left);
+      switch_row.Margin(Thickness{0, 4, 0, 0});
+      switch_row.Children().Append(quiet_button(
+          eyes ? "micro.switchStretch" : "micro.switchEyes",
+          &MicroCard::SwitchTapped));
+      body.Children().Append(switch_row);
+      return;
+    }
+    if (phase == Phase::running) {
+      body.Children().Append(button_row({
+          primary_button("micro.done", &MicroCard::DoneTapped),
+          quiet_button("micro.stop", &MicroCard::StopTapped),
+          quiet_button("micro.tuckAway", &MicroCard::HideTapped),
+      }));
+      return;
+    }
+    body.Children().Append(button_row({
+        primary_button("micro.done", &MicroCard::DoneTapped),
+        quiet_button("micro.restart", &MicroCard::StartTapped),
+        quiet_button("micro.tuckAway", &MicroCard::HideTapped),
+    }));
+  }
+
+  char const* heading_key() const {
+    switch (phase) {
+    case Phase::ended: return "micro.endedTitle";
+    default: return eyes ? "micro.eyesTitle" : "micro.stretchTitle";
+    }
+  }
+
+  char const* body_key() const {
+    switch (phase) {
+    case Phase::ended: return "micro.endedHint";
+    case Phase::running:
+    case Phase::invite:
+    default: return eyes ? "micro.eyesBody" : "micro.stretchBody";
+    }
+  }
+
+  /// The countdown ring (prototype .break-clock, #182): track circle, accent
+  /// arc of the remaining share starting at 12 o'clock going clockwise, and
+  /// tabular seconds centered inside. The arc is recomputed per tick instead
+  /// of animated, so reduced-motion is honored by construction.
+  Controls::Grid ring() {
+    Controls::Grid clock;
+    clock.Width(144);
+    clock.Height(144);
+    clock.HorizontalAlignment(HorizontalAlignment::Center);
+    clock.Margin(Thickness{0, 12, 0, 4});
+
+    auto track = Shapes::Path{};
+    track.Stroke(brush_from("#EAE6DC"));
+    track.StrokeThickness(6);
+    track.StrokeStartLineCap(Media::PenLineCap::Round);
+    track.StrokeEndLineCap(Media::PenLineCap::Round);
+    track.Data(arc_geometry(1.0));
+    clock.Children().Append(track);
+
+    ring_arc = Shapes::Path{};
+    ring_arc.Stroke(brush_from("#C25E3E"));
+    ring_arc.StrokeThickness(6);
+    ring_arc.StrokeStartLineCap(Media::PenLineCap::Round);
+    ring_arc.StrokeEndLineCap(Media::PenLineCap::Round);
+    ring_arc.Data(arc_geometry(1.0));
+    clock.Children().Append(ring_arc);
+
+    Controls::Grid center;
+    center.HorizontalAlignment(HorizontalAlignment::Center);
+    center.VerticalAlignment(VerticalAlignment::Center);
+    countdown = make_text(
+        winrt::to_hstring(static_cast<std::int32_t>(remaining)), 36,
+        true, "#26241F");
+    countdown.HorizontalAlignment(HorizontalAlignment::Center);
+    center.Children().Append(countdown);
+    auto unit = make_text(winrt::to_hstring(l10n::t("micro.seconds")), 12,
+                          false, "#8B857A");
+    unit.HorizontalAlignment(HorizontalAlignment::Center);
+    center.Children().Append(unit);
+    clock.Children().Append(center);
+    return clock;
+  }
+
+  /// Full-circle (1.0) or partial clockwise arc (0..1 from 12 o'clock) as
+  /// Path geometry; the track and the progress arc share the builder.
+  Media::Geometry arc_geometry(double share) {
+    float const cx = 72.0f, cy = 72.0f, r = 63.0f;
+    Windows::Foundation::Point top{cx, cy - r};
+    Windows::Foundation::Point bottom{cx, cy + r};
+
+    auto figure = Media::PathFigure{};
+    figure.StartPoint(top);
+    figure.IsClosed(false);
+    auto segments = Media::PathSegmentCollection{};
+    if (share >= 1.0) {
+      auto half = Media::ArcSegment{};
+      half.Point(bottom);
+      half.Size(Windows::Foundation::Size{r, r});
+      half.SweepDirection(Media::SweepDirection::Clockwise);
+      half.IsLargeArc(true);
+      segments.Append(half);
+      auto back = Media::ArcSegment{};
+      back.Point(top);
+      back.Size(Windows::Foundation::Size{r, r});
+      back.SweepDirection(Media::SweepDirection::Clockwise);
+      back.IsLargeArc(true);
+      segments.Append(back);
+    } else if (share > 0.0) {
+      double const angle = 2.0 * 3.14159265358979323 * share;
+      auto end = Windows::Foundation::Point{
+          static_cast<float>(cx + r * std::sin(angle)),
+          static_cast<float>(cy - r * std::cos(angle))};
+      auto arc = Media::ArcSegment{};
+      arc.Point(end);
+      arc.Size(Windows::Foundation::Size{r, r});
+      arc.SweepDirection(Media::SweepDirection::Clockwise);
+      arc.IsLargeArc(share > 0.5);
+      segments.Append(arc);
+    }
+    figure.Segments(segments);
+
+    auto geometry = Media::PathGeometry{};
+    auto figures = Media::PathFigureCollection{};
+    figures.Append(figure);
+    geometry.Figures(figures);
+    return geometry;
   }
 };
 

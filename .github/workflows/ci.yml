@@ -79,6 +79,22 @@ jobs:
         if: runner.os == 'Windows'
         run: racket scripts/acceptance/windows-portable-update.rkt
 
+  # The prototype under design/ is the UI contract; its DOM interaction
+  # regression gates prototype and design-test changes like code (issue #177).
+  prototype-interaction:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: design/tests/package-lock.json
+      - name: Prototype DOM interaction regression
+        run: |
+          npm ci --prefix design/tests --no-audit --no-fund
+          npm test --prefix design/tests
+
   host-macos:
     runs-on: macos-latest
     steps:

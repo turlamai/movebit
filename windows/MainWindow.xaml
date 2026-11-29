@@ -170,7 +170,7 @@
                                            Foreground="#26241F" />
                                 <TextBlock x:Name="SitCycleCaption"
                                            Text="Sit cycle"
-                                           FontSize="11"
+                                           FontSize="12"
                                            Foreground="#655F55" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="2">
@@ -183,10 +183,10 @@
                                                Foreground="#26241F" />
                                 </StackPanel>
                                 <TextBlock x:Name="TodaySitCaption"
-                                           Text="Sit" FontSize="11"
+                                           Text="Sit" FontSize="12"
                                            Foreground="#655F55" />
                                 <TextBlock x:Name="DoneSit" Text=""
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            Foreground="#8B857A" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Spacing="2">
@@ -199,10 +199,10 @@
                                                Foreground="#26241F" />
                                 </StackPanel>
                                 <TextBlock x:Name="TodayWaterCaption"
-                                           Text="Water" FontSize="11"
+                                           Text="Water" FontSize="12"
                                            Foreground="#655F55" />
                                 <TextBlock x:Name="DoneWater" Text=""
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            Foreground="#8B857A" />
                             </StackPanel>
                             <StackPanel Grid.Column="3" Spacing="2">
@@ -215,10 +215,10 @@
                                                Foreground="#26241F" />
                                 </StackPanel>
                                 <TextBlock x:Name="TodayMicroCaption"
-                                           Text="Micro" FontSize="11"
+                                           Text="Micro" FontSize="12"
                                            Foreground="#655F55" />
                                 <TextBlock x:Name="DoneMicro" Text=""
-                                           FontSize="10.5"
+                                           FontSize="12"
                                            Foreground="#8B857A" />
                             </StackPanel>
                         </Grid>
@@ -226,7 +226,7 @@
                                    FontSize="12" FontWeight="SemiBold"
                                    Foreground="#A7472C" TextWrapping="Wrap" />
                         <TextBlock x:Name="TodayCountsNote" TextWrapping="Wrap"
-                                   FontSize="11" Foreground="#655F55" />
+                                   FontSize="12" Foreground="#655F55" />
                     </StackPanel>
                 </Border>
             </StackPanel>
@@ -282,7 +282,7 @@
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightCurrentTitle"
-                                               Text="Current" FontSize="11"
+                                               Text="Current" FontSize="12"
                                                Foreground="#8B857A" />
                                     <TextBlock x:Name="InsightCurrent" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
@@ -293,7 +293,7 @@
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightTodayLongestTitle"
-                                               Text="Today longest" FontSize="11"
+                                               Text="Today longest" FontSize="12"
                                                Foreground="#8B857A" />
                                     <TextBlock x:Name="InsightTodayLongest" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
@@ -304,7 +304,7 @@
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightRecentLongestTitle"
-                                               Text="Recent longest" FontSize="11"
+                                               Text="Recent longest" FontSize="12"
                                                Foreground="#8B857A" />
                                     <TextBlock x:Name="InsightRecentLongest" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
@@ -315,7 +315,7 @@
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightRecentAvgTitle"
-                                               Text="Recent average" FontSize="11"
+                                               Text="Recent average" FontSize="12"
                                                Foreground="#8B857A" />
                                     <TextBlock x:Name="InsightRecentAvg" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
@@ -325,14 +325,14 @@
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock x:Name="InsightBusiestLabel"
-                                       Text="Busiest" FontSize="11.5"
+                                       Text="Busiest" FontSize="12"
                                        Foreground="#8B857A" />
                             <TextBlock x:Name="InsightBusiest" Text=""
-                                       FontSize="11.5"
+                                       FontSize="12"
                                        Foreground="#26241F" />
                         </StackPanel>
                         <TextBlock x:Name="InsightSedentary" Text=""
-                                   FontSize="11.5" TextWrapping="Wrap"
+                                   FontSize="12" TextWrapping="Wrap"
                                    Foreground="#655F55" />
                     </StackPanel>
                 </Border>
@@ -354,12 +354,12 @@
                                        Text="Settings" FontSize="13"
                                        Foreground="#655F55" />
                             <TextBlock Grid.Column="1" x:Name="ConfigStatus"
-                                       Text="" FontSize="11.5"
+                                       Text="" FontSize="12"
                                        Foreground="#A7472C"
                                        TextWrapping="Wrap" />
                         </Grid>
                         <TextBlock x:Name="SettingsIntro" Text=""
-                                   FontSize="11" Foreground="#8B857A"
+                                   FontSize="12" Foreground="#8B857A"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="NextCueText" Text=""
                                    FontSize="12" FontWeight="SemiBold"
@@ -378,7 +378,7 @@
                                           Toggled="Sound_Toggled" />
                         </Grid>
                         <TextBlock x:Name="SetSoundHint" Text=""
-                                   FontSize="11" Foreground="#8B857A"
+                                   FontSize="12" Foreground="#8B857A"
                                    TextWrapping="Wrap" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -394,7 +394,7 @@
                                           Toggled="QuietHours_Toggled" />
                         </Grid>
                         <TextBlock x:Name="SetQuietHoursHint" Text=""
-                                   FontSize="11" Foreground="#8B857A"
+                                   FontSize="12" Foreground="#8B857A"
                                    TextWrapping="Wrap" />
                         <StackPanel x:Name="QuietHoursPanel" Spacing="8"
                                     Visibility="Collapsed">
@@ -480,7 +480,7 @@
                                            Text="Check for updates" FontSize="13"
                                            Foreground="#26241F" />
                                 <TextBlock x:Name="AboutUpdateHint"
-                                           Text="" FontSize="11"
+                                           Text="" FontSize="12"
                                            Foreground="#8B857A" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" x:Name="UpdatesSwitch"
@@ -498,14 +498,14 @@
                                            Text="Check for updates" FontSize="13"
                                            Foreground="#26241F" />
                                 <TextBlock x:Name="AboutCheckHint"
-                                           Text="" FontSize="11"
+                                           Text="" FontSize="12"
                                            Foreground="#8B857A"
                                            TextWrapping="Wrap" />
                                 <Button x:Name="UpdateCopyErrorButton"
                                         Click="UpdateCopyError_Click"
                                         Visibility="Collapsed"
                                         HorizontalAlignment="Left"
-                                        Padding="8,2,8,2" FontSize="11" />
+                                        Padding="8,2,8,2" FontSize="12" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" VerticalAlignment="Center"
                                         Spacing="4">
@@ -514,7 +514,7 @@
                                 <Button x:Name="UpdateCancelButton"
                                         Click="UpdateCancel_Click"
                                         Visibility="Collapsed"
-                                        Padding="8,2,8,2" FontSize="11" />
+                                        Padding="8,2,8,2" FontSize="12" />
                             </StackPanel>
                         </Grid>
                         <StackPanel Spacing="2">
@@ -529,7 +529,7 @@
                                                  Padding="0" FontSize="12" />
                             </StackPanel>
                             <TextBlock x:Name="AboutLicenseText"
-                                       Text="" FontSize="11"
+                                       Text="" FontSize="12"
                                        Foreground="#8B857A" />
                         </StackPanel>
                         <Grid ColumnSpacing="8">
@@ -542,11 +542,11 @@
                                            Text="Data folder" FontSize="13"
                                            Foreground="#26241F" />
                                 <TextBlock x:Name="DataFolderValue"
-                                           Text="" FontSize="11"
+                                           Text="" FontSize="12"
                                            Foreground="#8B857A"
                                            TextWrapping="Wrap" />
                                 <TextBlock x:Name="DataFolderHint"
-                                           Text="" FontSize="11"
+                                           Text="" FontSize="12"
                                            Foreground="#8B857A"
                                            TextWrapping="Wrap" />
                             </StackPanel>
@@ -557,7 +557,7 @@
                     </StackPanel>
                 </Border>
 
-                <TextBlock x:Name="FooterText" Text="" FontSize="11"
+                <TextBlock x:Name="FooterText" Text="" FontSize="12"
                            Foreground="#8B857A" TextWrapping="Wrap" />
             </StackPanel>
 
