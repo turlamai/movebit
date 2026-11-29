@@ -313,11 +313,11 @@ struct MicroCard {
   std::function<void(std::int64_t)> on_hide;
   Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 
-  void Show(std::int64_t duration_seconds, std::string const& title,
+  void Show(std::int64_t duration_seconds, std::string const& title_text,
             std::string const& hint_text, std::int64_t id) {
     Dismiss();
     cue_id = id;
-    this->title = title;
+    title = title_text;
     invite_hint = hint_text;
     eyes = duration_seconds < 120;
     seconds = eyes ? 20 : 120;
