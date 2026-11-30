@@ -790,6 +790,7 @@ final class CompanionController: NSObject {
     // contract: the invitation waits attached to the pet. No roaming timer.
     private let bodySize: CGFloat = 78
     private var suspended = false
+    private var menuTracking = false
     // Issue #104 + owner decision 2026-11-10: a directly placed home
     // position (per-mille of the usable work area; -1 = the default
     // bottom-right corner), written whenever the user drags Mubi.
@@ -994,13 +995,11 @@ final class CompanionController: NSObject {
             // hosting view reports a zero fittingSize and the panel
             // collapses to 0x0 (verified 2026-11-17).
             host.layoutSubtreeIfNeeded()
-            let size = host.fittingSize
-            panel.setContentSize(size)
             relayout()
         }
         // NSPanel never activates the app; outside the pointer-proximity
         // flip the whole window ignores mouse events (#54 fallback).
-        panel.orderFrontRegardless()
+        if !menuTracking { panel.orderFrontRegardless() }
         startProximityMonitor()
     }
 
@@ -1012,9 +1011,14 @@ final class CompanionController: NSObject {
                                 y: content.bounds.height - windowRect.maxY,
                                 width: windowRect.width, height: windowRect.height)
             // The screen-saver-level companion would otherwise cover the native menu.
+            guard !self.menuTracking else { return }
+            self.menuTracking = true
             let previousLevel = panel.level
             panel.level = .normal
-            defer { panel.level = previousLevel }
+            defer {
+                self.menuTracking = false
+                panel.level = previousLevel
+            }
             self.onMenuButton?(panel.convertToScreen(anchor))
         }
     }
@@ -1052,7 +1056,10 @@ final class CompanionController: NSObject {
         guard let panel, let contentView = panel.contentView,
               let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first
         else { return }
+        contentView.layoutSubtreeIfNeeded()
         let size = contentView.fittingSize
+        guard size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return }
         panel.setContentSize(size)
         let safe = screen.visibleFrame
         let clearance: CGFloat = 16
@@ -1101,7 +1108,7 @@ final class CompanionController: NSObject {
         proximityTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let panel = self.panel else { return }
-                let hittable = NSPointInRect(NSEvent.mouseLocation, panel.frame)
+                let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
                 if panel.ignoresMouseEvents != !hittable {
                     panel.ignoresMouseEvents = !hittable
                 }
