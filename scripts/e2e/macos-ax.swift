@@ -57,6 +57,19 @@ do{
     capture.waitUntilExit()
     if capture.terminationStatus != 0 { eprint("warning: screenshot unavailable") }
   } catch { eprint("warning: screenshot unavailable: \(error)") }
+  // Exercise a real pet interaction before completing the reminder.
+  try require(pressFirst(companion,"Pat Mubi"),"pet interaction is pressable")
+  _ = try wait { liveWindows().first { contains($0,"Pat Mubi") && contains($0,"Done") } }
+  let reactionCapture = Process()
+  reactionCapture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+  reactionCapture.arguments = ["-x", out.appendingPathComponent("companion-reaction.png").path]
+  do {
+    try reactionCapture.run()
+    reactionCapture.waitUntilExit()
+    if reactionCapture.terminationStatus != 0 { eprint("warning: reaction screenshot unavailable") }
+  } catch { eprint("warning: reaction screenshot unavailable: \(error)") }
+  try require(liveWindows().contains { contains($0,"Pat Mubi") && contains($0,"Done") },
+              "petting must not complete the pending invitation")
   try require(pressFirst(companion,"Done","AXButton"),"invitation Done pressable")
   // Resolves at once (the ledger clears); a fresh cue only arrives after
   // the next virtual-clock tick, so a short absence window is race-free.
