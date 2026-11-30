@@ -964,12 +964,18 @@ struct MubiCompanion {
       bool const smiling = state == MubiState::Ack || state == MubiState::Water ||
                            state == MubiState::Stand;
       if (resting) {
-        closed_arc("M 43 65 C 45 67.6, 48 67.6, 50 65");
-        closed_arc("M 70 65 C 72 67.6, 75 67.6, 77 65");
+        closed_arc("M 43 65 C 45 68, 48 68, 50 65");
+        closed_arc("M 70 65 C 72 68, 75 68, 77 65");
+        // A tiny relaxed mouth keeps the resting face expressive.
+        closed_arc("M 57 77 C 59 79, 61 79, 63 77");
       } else if (smiling) {
         closed_arc("M 42 66 C 45 60, 49 60, 52 66");
         closed_arc("M 69 66 C 72 60, 76 60, 79 66");
-        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+        if (state == MubiState::Water) {
+          closed_arc("M 57 77 C 59 80, 61 80, 63 77");
+        } else {
+          closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+        }
       } else {
         eye(46.5, 65);
         eye(73.5, 65);
@@ -1028,8 +1034,13 @@ struct MubiCompanion {
         Gdiplus::SolidBrush glint_brush(argb(a, "#F2C96B"));
         graphics.FillPath(&glint_brush, &glint);
       } else if (state == MubiState::Focus) {
-        Gdiplus::SolidBrush moon_brush(argb(190, "#8DA1B5"));
-        graphics.FillEllipse(&moon_brush, 88.0f, 30.0f, 16.0f, 16.0f);
+        // Crescent silhouette rather than an ambiguous solid blue dot.
+        Gdiplus::GraphicsPath moon;
+        parse_path("M 99 30 C 91 29, 86 35, 88 42 "
+                   "C 90 49, 100 49, 104 42 "
+                   "C 95 45, 91 35, 99 30 Z", true, moon);
+        Gdiplus::SolidBrush moon_brush(argb(210, "#8DA1B5"));
+        graphics.FillPath(&moon_brush, &moon);
       }
 
       graphics.ResetTransform();
