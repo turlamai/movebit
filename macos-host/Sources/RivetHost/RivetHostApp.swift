@@ -384,10 +384,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         menu.autoenablesItems = false
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: screenRect.minX,
-                               y: screenRect.maxY + 6),
-                   in: nil)
+        // Open beside the anchor, not above the button through the pet.
+        // NSMenu's positioning point is its upper-left corner in screen space.
+        let screen = NSScreen.screens.first {
+            $0.frame.contains(NSPoint(x: screenRect.midX, y: screenRect.midY))
+        } ?? NSScreen.main
+        let available = screen?.visibleFrame ?? screenRect
+        let size = menu.size
+        let gap: CGFloat = 12
+        // Allow for the wider invitation/caption above the narrow button.
+        let clearance: CGFloat = 140
+        let right = screenRect.midX + clearance + gap
+        let left = screenRect.midX - clearance - gap - size.width
+        let preferredX = right + size.width <= available.maxX ? right : left
+        let x = max(available.minX, min(preferredX, available.maxX - size.width))
+        let y = min(available.maxY, max(screenRect.maxY, available.minY + size.height))
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: nil)
     }
 
     @objc private func invokeCompanionMenuItem(_ sender: NSMenuItem) {
