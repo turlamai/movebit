@@ -288,9 +288,9 @@ struct MubiCompanion {
       attending = IsDueState(state);
       anim_state = state;
       current_message = message;
+      StartGesture(state);
       Render(state, message);
       mubi_trace("show:render-ok");
-      StartGesture(state);
       StartVisit(state);
       StartLabelTimer(message, state);
       // The pettable/draggable proximity flip runs whenever Mubi is on
@@ -803,7 +803,9 @@ struct MubiCompanion {
     // size back), so the layout surface is copied.
     SIZE size = lay.surface;
 
+    if (size.cx <= 0 || size.cy <= 0) return;
     HDC screen = ::GetDC(nullptr);
+    if (!screen) return;
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = size.cx;
@@ -814,8 +816,27 @@ struct MubiCompanion {
     void* bits = nullptr;
     HBITMAP dib = ::CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits,
                                      nullptr, 0);
+    if (!dib || !bits) {
+      if (dib) ::DeleteObject(dib);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:dib-failed");
+      return;
+    }
     HDC mem = ::CreateCompatibleDC(screen);
+    if (!mem) {
+      ::DeleteObject(dib);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:dc-failed");
+      return;
+    }
     HGDIOBJ old = ::SelectObject(mem, dib);
+    if (!old || old == HGDI_ERROR) {
+      ::DeleteDC(mem);
+      ::DeleteObject(dib);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:select-failed");
+      return;
+    }
 
     {
       Gdiplus::Graphics graphics(mem);
