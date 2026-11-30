@@ -1077,26 +1077,29 @@ final class CompanionController: NSObject {
               size.width > 0, size.height > 0 else { return }
         panel.setContentSize(size)
         let safe = screen.visibleFrame
-        let clearance: CGFloat = 16
+        // Reduce the margin on a small work area; never compute a
+        // negative travel range or place an oversized panel off the top/left.
+        let clearanceX = min(16, max(0, (safe.width - size.width) / 2))
+        let clearanceY = min(16, max(0, (safe.height - size.height) / 2))
+        let travelW = max(0, safe.width - size.width - 2 * clearanceX)
+        let travelH = max(0, safe.height - size.height - 2 * clearanceY)
         let x: CGFloat
         let y: CGFloat
         if freeX >= 0 && freeY >= 0 {
             // Normalized placement keeps the character fully on-screen after
             // display/DPI changes: the travel range excludes its own size.
-            let travelW = max(0, safe.width - size.width - 2 * clearance)
-            let travelH = max(0, safe.height - size.height - 2 * clearance)
+
             // Stored coordinates are fractions from the TOP-LEFT of the
             // usable work area so a synced profile means the same place on
             // Windows/Linux; AppKit's origin is bottom-left.
-            x = safe.minX + clearance + travelW * CGFloat(freeX) / 1000
-            y = safe.maxY - size.height - clearance
-                - travelH * CGFloat(freeY) / 1000
+            x = safe.minX + clearanceX + travelW * CGFloat(min(freeX, 1000)) / 1000
+            y = safe.minY + clearanceY + travelH * (1 - CGFloat(min(freeY, 1000)) / 1000)
             panel.setFrameOrigin(NSPoint(x: x, y: y))
             return
         }
         // Default corner: bottom-right.
-        x = safe.maxX - size.width - clearance
-        y = safe.minY + clearance
+        x = safe.minX + clearanceX + travelW
+        y = safe.minY + clearanceY
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
@@ -1107,9 +1110,9 @@ final class CompanionController: NSObject {
         let safe = screen.visibleFrame
         var frame = panel.frame
         frame.origin.x = min(max(safe.minX, frame.origin.x),
-                             safe.maxX - frame.width)
+                             max(safe.minX, safe.maxX - frame.width))
         frame.origin.y = min(max(safe.minY, frame.origin.y),
-                             safe.maxY - frame.height)
+                             max(safe.minY, safe.maxY - frame.height))
         panel.setFrameOrigin(frame.origin)
     }
 
