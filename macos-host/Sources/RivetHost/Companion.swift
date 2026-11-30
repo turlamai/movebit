@@ -1033,6 +1033,7 @@ final class CompanionController: NSObject {
             defer {
                 self.menuTracking = false
                 panel.level = previousLevel
+                self.refreshVisibleLayout()
             }
             self.onMenuButton?(panel.convertToScreen(anchor))
         }
@@ -1068,6 +1069,8 @@ final class CompanionController: NSObject {
     }
 
     private func relayout() {
+        // Never re-dock the panel underneath a captured pointer or native menu.
+        guard !dragging, !menuTracking else { return }
         guard let panel, let contentView = panel.contentView,
               let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first
         else { return }
@@ -1239,6 +1242,7 @@ final class CompanionController: NSObject {
 
     private func endDrag(commit: Bool) {
         dragging = false
+        placementSaveTask?.cancel()
         removeGlobalDragMonitors()
         presentation.dragTilt = 0
         lastDragEndAt = Date()
@@ -1248,11 +1252,12 @@ final class CompanionController: NSObject {
             clampIntoWorkArea()
             savePlacement()
             react(.landed)
+            refreshVisibleLayout()
         } else {
             // Cancelled drags never submit a health response; restore pose.
             presentation.chat = false
             settleBaseExpression()
-            if let panel { relayout() }
+            if panel != nil { refreshVisibleLayout() }
         }
     }
 
@@ -1316,7 +1321,7 @@ extension CompanionController: NSWindowDelegate {
     /// (relayout, reset) happen with no mouse buttons held — they must never
     /// be saved as a new home.
     func windowDidMove(_ notification: Notification) {
-        guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        guard !dragging, !menuTracking, NSEvent.pressedMouseButtons & 1 != 0 else { return }
         placementSaveTask?.cancel()
         placementSaveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
