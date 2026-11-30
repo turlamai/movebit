@@ -341,6 +341,11 @@ struct MubiCompanion {
     if (act_timer) act_timer.Stop();
     if (play_timer) play_timer.Stop();
     if (proximity_timer) proximity_timer.Stop();
+    alpha_size = SIZE{0, 0};
+    rendered_menu_rect = RECT{};
+    menu_hover = false;
+    std::vector<BYTE>().swap(alpha_cache);
+    std::vector<BYTE>().swap(next_alpha);
   }
 
   // Public surface for the host menu (hwnd/Render stay private): the
@@ -423,11 +428,14 @@ struct MubiCompanion {
   // Alpha plane of the last rendered frame (straight alpha, surface-sized);
   // the per-pixel hit test reads it without touching GDI+.
   std::vector<BYTE> alpha_cache;
+  // Reusable staging plane; swap only after a successful compositor update.
+  std::vector<BYTE> next_alpha;
   SIZE alpha_size{0, 0};
 
   bool PixelOpaque(LONG x, LONG y) const {
     if (x < 0 || y < 0 || x >= alpha_size.cx || y >= alpha_size.cy) return false;
-    return alpha_cache[static_cast<size_t>(y) * alpha_size.cx + x] > 16;
+    size_t const index = static_cast<size_t>(y) * alpha_size.cx + x;
+    return index < alpha_cache.size() && alpha_cache[index] > 16;
   }
 
   void SavePlacement() {
@@ -1368,7 +1376,6 @@ struct MubiCompanion {
     // anyway so the cache stays independent of the DIB lifetime).
     // Stage hit-test data until the compositor accepts this frame.
     // A failed update must retain the geometry of the previous frame.
-    std::vector<BYTE> next_alpha;
     try {
       next_alpha.resize(static_cast<size_t>(size.cx) * size.cy);
     } catch (...) {
