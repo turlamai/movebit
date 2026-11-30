@@ -656,14 +656,14 @@ struct MubiCompanion {
       fmt.SetTrimming(Gdiplus::StringTrimmingNone);
       float const text_max_w = 208.0f * static_cast<float>(dp);
       // Measure the full localized caption, not a fixed three-line fragment.
-      float const text_cap_h = 0.0f;
+      float const text_cap_h = 4096.0f * static_cast<float>(dp);
       Gdiplus::RectF bounds(0, 0, 0, 0);
       graphics.MeasureString(current_message.c_str(), -1, &font,
                              Gdiplus::RectF(0, 0, text_max_w, text_cap_h),
                              &fmt, &bounds);
       float const gap = 6.0f * static_cast<float>(dp);
       float const cap_w = text_max_w + 32.0f * static_cast<float>(dp);
-      float const cap_h = std::ceil(bounds.Height) + 22.0f * static_cast<float>(dp);
+      float const cap_h = std::max(std::ceil(bounds.Height), font.GetHeight(&graphics)) + 24.0f * static_cast<float>(dp);
 
       // Later pill: 11.5 dp semibold label with 12 dp side / 4 dp vertical
       // padding (the macOS laterPill paddings), shown while a cue waits.
@@ -687,11 +687,13 @@ struct MubiCompanion {
       }
 
       float const surface_w = std::max({grid_w, cap_w, later_w}) + 2 * margin;
-      float const y0 = margin;
+      // Keep the pet and menu together at the bottom, as on macOS.
+      // Captions grow upward rather than pushing the pet away from its home.
+      float const y0 = margin + cap_h + gap;
       float const y1 = y0 + grid_h;
-      float const y2 = y1 + gap;
+      float const y2 = margin;
       float const y3 = y2 + cap_h;
-      float const y4 = y3 + gap;
+      float const y4 = y1 + gap;
       float const cx = surface_w / 2.0f;
       lay.surface = SIZE{static_cast<int>(surface_w),
                          static_cast<int>(y4 + later_h + margin)};
@@ -1012,8 +1014,8 @@ struct MubiCompanion {
 
       graphics.ResetTransform();
 
-      // Message capsule + Later pill, stacked under the character exactly
-      // like the macOS MubiView card. Painted into the same alpha surface —
+      // Message capsule above the character, matching macOS. The optional
+      // Later pill is below the pet. Painted into the same alpha surface —
       // no second window anywhere.
       if (!message.empty()) {
         // GDI+ has no rounded-rect path primitive: four quarter arcs.
