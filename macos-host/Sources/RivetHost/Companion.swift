@@ -431,16 +431,16 @@ struct MubiCharacterView: View {
     private var smilingEyes: some View {
         Group {
             Path { path in
-                path.move(to: CGPoint(x: 42, y: 66))
-                path.addQuadCurve(to: CGPoint(x: 52, y: 66),
-                                  control: CGPoint(x: 47, y: 58))
+                path.move(to: CGPoint(x: 42 * scale, y: 66 * scale))
+                path.addQuadCurve(to: CGPoint(x: 52 * scale, y: 66 * scale),
+                                  control: CGPoint(x: 47 * scale, y: 58 * scale))
             }
             .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             .frame(width: artSize.width, height: artSize.height)
             Path { path in
-                path.move(to: CGPoint(x: 69, y: 66))
-                path.addQuadCurve(to: CGPoint(x: 79, y: 66),
-                                  control: CGPoint(x: 74, y: 58))
+                path.move(to: CGPoint(x: 69 * scale, y: 66 * scale))
+                path.addQuadCurve(to: CGPoint(x: 79 * scale, y: 66 * scale),
+                                  control: CGPoint(x: 74 * scale, y: 58 * scale))
             }
             .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             .frame(width: artSize.width, height: artSize.height)
@@ -518,6 +518,9 @@ struct MubiCharacterView: View {
         Text(L10n.t(expression.captionKey))
             .font(.system(size: 13, weight: .medium))
             .multilineTextAlignment(.center)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 196)
             .foregroundColor(dark ? MubiArt.captionInkDark : MubiArt.captionInkLight)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -989,8 +992,16 @@ final class CompanionController: NSObject {
 
     private var menuButton: some View {
         CompanionMenuButton { [weak self] windowRect in
-            guard let self, let panel = self.panel else { return }
-            self.onMenuButton?(panel.convertToScreen(windowRect))
+            guard let self, let panel = self.panel, let content = panel.contentView else { return }
+            // SwiftUI global coordinates are top-down; AppKit window coordinates are bottom-up.
+            let anchor = NSRect(x: windowRect.minX,
+                                y: content.bounds.height - windowRect.maxY,
+                                width: windowRect.width, height: windowRect.height)
+            // The screen-saver-level companion would otherwise cover the native menu.
+            let previousLevel = panel.level
+            panel.level = .normal
+            defer { panel.level = previousLevel }
+            self.onMenuButton?(panel.convertToScreen(anchor))
         }
     }
 
