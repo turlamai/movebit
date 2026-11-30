@@ -182,7 +182,7 @@ enum MubiExpression: Equatable {
 
     var isSmiling: Bool {
         switch self {
-        case .done, .happy, .hello, .move, .landed: return true
+        case .done, .happy, .hello, .move, .landed, .water, .wink: return true
         default: return false
         }
     }
@@ -397,15 +397,16 @@ struct MubiCharacterView: View {
             default:
                 openEye(at: MubiArt.eyeLeft)
                 openEye(at: MubiArt.eyeRight)
-                // Small resting mouth.
-                MubiShape(d: MubiArt.mouthSmall)
-                    .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+
             }
             blushMarks
             if expression.isSmiling {
                 MubiShape(d: MubiArt.mouthSmile)
                     .stroke(MubiArt.ink,
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            } else if expression != .held {
+                MubiShape(d: MubiArt.mouthSmall)
+                    .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
             }
         }
         .offset(x: expression == .peek ? 3 * scale : 0,
@@ -577,6 +578,7 @@ struct CompanionInvitationCard: View {
     var onLater: (() -> Void)?
     var onHideThis: (() -> Void)?
     var onConfirmPartial: (([String]) -> Void)?
+    var onLayoutChanged: (() -> Void)?
     // Internal wrappers — see the note on MubiCharacterView.
     @Environment(\.colorScheme) var scheme
     @State var selected: Set<String> = []
@@ -689,7 +691,7 @@ struct CompanionInvitationCard: View {
                     Button {
                         selected = Set(invitation.kinds)
                         presentation.partialExpanded = true
-            refreshVisibleLayout()
+                        onLayoutChanged?()
                     } label: {
                         HStack(spacing: 4) {
                             Text(L10n.t("invite.partial"))
@@ -882,6 +884,7 @@ final class CompanionController: NSObject {
     func revealPartial() {
         if presentation.invitation != nil, !suspended {
             presentation.partialExpanded = true
+            refreshVisibleLayout()
         }
     }
 
@@ -975,7 +978,8 @@ final class CompanionController: NSObject {
                 onLater: { [weak self] in self?.onLater?() },
                 onHideThis: { [weak self] in self?.onHideThis?() },
                 onConfirmPartial: { [weak self] kinds in
-                    self?.onConfirmPartial?(kinds) })
+                    self?.onConfirmPartial?(kinds) },
+                onLayoutChanged: { [weak self] in self?.refreshVisibleLayout() })
             let root = VStack(spacing: 8) {
                 invitation
                 character
