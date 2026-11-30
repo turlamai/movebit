@@ -932,22 +932,25 @@ struct MubiCompanion {
         pen.SetEndCap(Gdiplus::LineCapRound);
         graphics.DrawPath(&pen, &arc);
       };
-      if (state == MubiState::Eyes || state == MubiState::Focus) {
+      bool const resting = state == MubiState::Eyes || state == MubiState::Focus;
+      bool const smiling = state == MubiState::Ack || state == MubiState::Water ||
+                           state == MubiState::Stand;
+      if (resting) {
         closed_arc("M 43 65 C 45 67.6, 48 67.6, 50 65");
         closed_arc("M 70 65 C 72 67.6, 75 67.6, 77 65");
+      } else if (smiling) {
+        closed_arc("M 42 66 C 45 60, 49 60, 52 66");
+        closed_arc("M 69 66 C 72 60, 76 60, 79 66");
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
       } else {
         eye(46.5, 65);
         eye(73.5, 65);
-        if (act == 3) {
-          // Teary begging droplets welling under each eye.
-          Gdiplus::SolidBrush tear_brush(argb(217, "#65C8B8"));
-          graphics.FillEllipse(&tear_brush, 45.1f, 69.5f, 2.8f, 4.2f);
-          graphics.FillEllipse(&tear_brush, 72.1f, 69.5f, 2.8f, 4.2f);
-        }
-        if (state == MubiState::Ack) {
-          closed_arc("M 57.5 74 C 59 75.4, 61 75.4, 62.5 74");
-        }
+        closed_arc("M 57.5 77 C 59 78.4, 61 78.4, 62.5 77");
       }
+      // Gentle cheek color; no pleading tears for ordinary companionship.
+      Gdiplus::SolidBrush blush(argb(smiling ? 100 : 48, "#E8A99D"));
+      graphics.FillEllipse(&blush, 29.0f, 73.5f, 14.0f, 7.0f);
+      graphics.FillEllipse(&blush, 78.0f, 73.5f, 14.0f, 7.0f);
 
       // Per-state props (one expressive gesture per cue, #56 §4).
       if (state == MubiState::Water) {
