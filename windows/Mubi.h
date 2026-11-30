@@ -1366,14 +1366,24 @@ struct MubiCompanion {
     // Cache the straight-alpha plane for the per-pixel proximity and hit
     // tests (the alpha byte is untouched by premultiply; copy before it
     // anyway so the cache stays independent of the DIB lifetime).
-    alpha_cache.resize(static_cast<size_t>(size.cx) * size.cy);
+    // Stage hit-test data until the compositor accepts this frame.
+    // A failed update must retain the geometry of the previous frame.
+    std::vector<BYTE> next_alpha;
+    try {
+      next_alpha.resize(static_cast<size_t>(size.cx) * size.cy);
+    } catch (...) {
+      ::SelectObject(mem, old);
+      ::DeleteObject(dib);
+      ::DeleteDC(mem);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:alpha-allocation-failed");
+      return;
+    }
     {
       BYTE const* src_bits = static_cast<BYTE*>(bits);
-      int const pixels = size.cx * size.cy;
-      for (int i = 0; i < pixels; ++i) alpha_cache[i] = src_bits[i * 4 + 3];
+      size_t const pixels = next_alpha.size();
+      for (size_t i = 0; i < pixels; ++i) next_alpha[i] = src_bits[i * 4 + 3];
     }
-    alpha_size = size;
-    rendered_menu_rect = lay.menu;
 
     mubi_detail::premultiply(static_cast<BYTE*>(bits), size.cx * size.cy);
 
@@ -1388,6 +1398,10 @@ struct MubiCompanion {
     if (!::UpdateLayeredWindow(hwnd, screen, ppt_dst, &size, mem, &src, 0,
                                &blend, ULW_ALPHA)) {
       mubi_trace("render:ulw-failed");
+    } else {
+      alpha_cache.swap(next_alpha);
+      alpha_size = lay.surface;
+      rendered_menu_rect = lay.menu;
     }
     ::SelectObject(mem, old);
     ::DeleteObject(dib);
