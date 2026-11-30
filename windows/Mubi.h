@@ -1312,8 +1312,15 @@ struct MubiCompanion {
                            r_cap, r_cap, 270, 180);
           menu_path.CloseFigure();
         }
-        Gdiplus::SolidBrush menu_brush(dark ? Gdiplus::Color(166, 40, 38, 34)
-                                            : Gdiplus::Color(166, 248, 247, 243));
+        // Match the SwiftUI companion's high-contrast resting capsule.
+        // Use the cursor's actual position rather than the broad window hit state.
+        POINT cursor{};
+        ::GetCursorPos(&cursor);
+        ::ScreenToClient(hwnd, &cursor);
+        bool const menu_hover = ::PtInRect(&lay.menu, cursor) != FALSE;
+        Gdiplus::SolidBrush menu_brush(
+            dark ? Gdiplus::Color(menu_hover ? 255 : 230, 40, 38, 34)
+                 : Gdiplus::Color(menu_hover ? 255 : 240, 248, 247, 243));
         graphics.FillPath(&menu_brush, &menu_path);
         Gdiplus::Pen menu_stroke(dark ? Gdiplus::Color(31, 255, 255, 255)
                                       : Gdiplus::Color(26, 0, 0, 0),
