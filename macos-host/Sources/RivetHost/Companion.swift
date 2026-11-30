@@ -1278,12 +1278,19 @@ final class CompanionController: NSObject {
         guard let panel, let screen = panel.screen ?? NSScreen.main else { return }
         let safe = screen.visibleFrame
         let size = panel.frame.size
-        let clearance: CGFloat = 16
-        let travelW = max(1, safe.width - size.width - 2 * clearance)
-        let travelH = max(1, safe.height - size.height - 2 * clearance)
-        let fractionX = (panel.frame.minX - safe.minX - clearance) / travelW
-        let fractionY = (safe.maxY - size.height - clearance
-                         - panel.frame.minY) / travelH
+        // Invert the same adaptive margins used by relayout(). Preserve
+        // the saved fraction on an axis with no available travel, so a
+        // temporary small display does not destroy the user's home.
+        let clearanceX = min(16, max(0, (safe.width - size.width) / 2))
+        let clearanceY = min(16, max(0, (safe.height - size.height) / 2))
+        let travelW = max(0, safe.width - size.width - 2 * clearanceX)
+        let travelH = max(0, safe.height - size.height - 2 * clearanceY)
+        let fractionX = travelW > 0
+            ? (panel.frame.minX - safe.minX - clearanceX) / travelW
+            : CGFloat(freeX >= 0 ? min(freeX, 1000) : 1000) / 1000
+        let fractionY = travelH > 0
+            ? 1 - (panel.frame.minY - safe.minY - clearanceY) / travelH
+            : CGFloat(freeY >= 0 ? min(freeY, 1000) : 1000) / 1000
         let nx = Int64((min(1, max(0, fractionX)) * 1000).rounded())
         let ny = Int64((min(1, max(0, fractionY)) * 1000).rounded())
         guard nx != freeX || ny != freeY else { return }
