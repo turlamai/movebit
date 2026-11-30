@@ -873,8 +873,10 @@ struct MubiCompanion {
       // Stand stretches the body upward from the docked bottom edge.
       if (state == MubiState::Stand) {
         graphics.TranslateTransform(0, 124);
-        graphics.ScaleTransform(1.0f, static_cast<float>(1.0 + 0.06 *
-                                                          anim_progress));
+        // A single smooth stretch returns to the canonical silhouette.
+        // The settled/reduced-motion frame (progress=1) is unscaled.
+        double const stretch = std::sin(anim_progress * 3.14159265358979);
+        graphics.ScaleTransform(1.0f, static_cast<float>(1.0 + 0.06 * stretch));
         graphics.TranslateTransform(0, -124);
       }
 
