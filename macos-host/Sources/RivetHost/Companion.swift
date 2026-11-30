@@ -272,6 +272,7 @@ struct MubiCharacterView: View {
     @Environment(\.accessibilityReduceMotion) var systemReduceMotion
     @Environment(\.colorScheme) var scheme
     @State var hop = false
+    @State var animationGeneration = 0
     @State var blinking = false
     @State var landedSquish = false
     @State var nod = false
@@ -293,6 +294,8 @@ struct MubiCharacterView: View {
         }
         .onChange(of: expression) { newValue in playExpressionAnimation(newValue) }
         .onAppear { playExpressionAnimation(expression) }
+        .onChange(of: systemReduceMotion) { _ in playExpressionAnimation(expression) }
+        .onDisappear { animationGeneration &+= 1; hop = false; landedSquish = false; nod = false }
     }
 
     /// The pet surface: Tab-focusable, Enter/Space = pat, arrows move the
@@ -542,6 +545,8 @@ struct MubiCharacterView: View {
     /// 360 ms single-shot feedback per the contract; never a loop. Reduce
     /// Motion keeps the static expression (no hop/squish).
     private func playExpressionAnimation(_ value: MubiExpression) {
+        animationGeneration &+= 1
+        let generation = animationGeneration
         hop = false
         landedSquish = false
         nod = false
@@ -551,16 +556,19 @@ struct MubiCharacterView: View {
         case .done:
             withAnimation(.easeOut(duration: 0.36)) { hop = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.2)) { hop = false }
             }
         case .landed:
             withAnimation(.easeOut(duration: 0.18)) { landedSquish = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.2)) { landedSquish = false }
             }
         case .later:
             withAnimation(.easeInOut(duration: 0.36)) { nod = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.2)) { nod = false }
             }
         default:
