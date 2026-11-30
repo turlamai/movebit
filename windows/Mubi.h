@@ -647,17 +647,17 @@ struct MubiCompanion {
       Gdiplus::StringFormat fmt;
       fmt.SetAlignment(Gdiplus::StringAlignmentNear);
       fmt.SetLineAlignment(Gdiplus::StringAlignmentNear);
-      fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
+      fmt.SetTrimming(Gdiplus::StringTrimmingNone);
       float const text_max_w = 208.0f * static_cast<float>(dp);
-      float const text_cap_h = 3.0f * font.GetHeight(&graphics) + 1.0f;
+      // Measure the full localized caption, not a fixed three-line fragment.
+      float const text_cap_h = 0.0f;
       Gdiplus::RectF bounds(0, 0, 0, 0);
       graphics.MeasureString(current_message.c_str(), -1, &font,
                              Gdiplus::RectF(0, 0, text_max_w, text_cap_h),
                              &fmt, &bounds);
       float const gap = 6.0f * static_cast<float>(dp);
-      float const cap_w = std::max(200.0f * static_cast<float>(dp),
-                                   bounds.Width + 32.0f * static_cast<float>(dp));
-      float const cap_h = bounds.Height + 20.0f * static_cast<float>(dp);
+      float const cap_w = text_max_w + 32.0f * static_cast<float>(dp);
+      float const cap_h = std::ceil(bounds.Height) + 22.0f * static_cast<float>(dp);
 
       // Later pill: 11.5 dp semibold label with 12 dp side / 4 dp vertical
       // padding (the macOS laterPill paddings), shown while a cue waits.
@@ -1036,8 +1036,7 @@ struct MubiCompanion {
                                   1.0f * dpf);
           graphics.DrawPath(&cap_stroke, &cap_path);
         }
-        // Message: leading-aligned, up to 3 wrapped lines, ellipsis when
-        // longer — the same contract as the macOS capsule Text.
+        // Message: paint the complete caption using the same wrapping width as measurement.
         {
           Gdiplus::FontFamily family(IsCjkText(message) ? L"Microsoft YaHei UI"
                                                         : L"Segoe UI");
@@ -1046,7 +1045,7 @@ struct MubiCompanion {
           Gdiplus::StringFormat fmt;
           fmt.SetAlignment(Gdiplus::StringAlignmentNear);
           fmt.SetLineAlignment(Gdiplus::StringAlignmentNear);
-          fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
+          fmt.SetTrimming(Gdiplus::StringTrimmingNone);
           Gdiplus::SolidBrush text_brush(dark ? argb(255, "#F1EEE7")
                                               : argb(255, "#2D2A28"));
           Gdiplus::RectF box(cap_box.X + 16.0f * dpf, cap_box.Y + 10.0f * dpf,
