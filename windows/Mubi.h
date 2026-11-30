@@ -366,6 +366,8 @@ struct MubiCompanion {
 
  private:
   std::wstring current_message;
+  bool menu_hover = false;
+  bool menu_tracking = false;
 
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
                                               LPARAM l) {
@@ -1313,11 +1315,7 @@ struct MubiCompanion {
           menu_path.CloseFigure();
         }
         // Match the SwiftUI companion's high-contrast resting capsule.
-        // Use the cursor's actual position rather than the broad window hit state.
-        POINT cursor{};
-        ::GetCursorPos(&cursor);
-        ::ScreenToClient(hwnd, &cursor);
-        bool const menu_hover = ::PtInRect(&lay.menu, cursor) != FALSE;
+        // The proximity timer invalidates the surface only on hover transitions.
         Gdiplus::SolidBrush menu_brush(
             dark ? Gdiplus::Color(menu_hover ? 255 : 230, 40, 38, 34)
                  : Gdiplus::Color(menu_hover ? 255 : 240, 248, 247, 243));
@@ -1582,7 +1580,11 @@ struct MubiCompanion {
       }
     }
     if (::PtInRect(&lay.menu, point)) {
-      if (on_menu_opened) on_menu_opened();
+      if (on_menu_opened && !menu_tracking) {
+        menu_tracking = true;
+        try { on_menu_opened(); } catch (...) { menu_tracking = false; throw; }
+        menu_tracking = false;
+      }
       return;
     }
     if (::PtInRect(&lay.pet, point)) {
@@ -1602,7 +1604,7 @@ struct MubiCompanion {
     }
     proximity_timer = make_timer(std::chrono::milliseconds(100), true,
                                  [this] {
-      if (hwnd == nullptr || dragging) return;
+      if (hwnd == nullptr || dragging || menu_tracking) return;
       POINT cursor{};
       if (!::GetCursorPos(&cursor)) return;
       RECT rect{};
@@ -1614,6 +1616,13 @@ struct MubiCompanion {
       bool const hittable_now =
           (ex & static_cast<LONG_PTR>(WS_EX_TRANSPARENT)) == 0;
       if (on_mubi != hittable_now) ApplyPlacementStyle(on_mubi);
+      POINT local{cursor.x - rect.left, cursor.y - rect.top};
+      auto const layout = ComputeLayout();
+      bool const hovered = on_mubi && ::PtInRect(&layout.menu, local) != FALSE;
+      if (hovered != menu_hover) {
+        menu_hover = hovered;
+        Render(anim_state, current_message);
+      }
     });
     proximity_timer.Start();
   }
