@@ -323,13 +323,7 @@ struct MubiCompanion {
     if (quiet) return;
     Show(MubiState::Ack, L"");
     // The glint plays, then Mubi walks home (the invitation is settled).
-    if (label_timer) label_timer.Stop();
-    if (!label_timer) {
-      label_timer = make_timer(std::chrono::milliseconds(700), false,
-                               [this] { ShowIdle(); });
-    }
-    label_timer.Interval(std::chrono::milliseconds(700));
-    label_timer.Start();
+    ScheduleLabelReturn(std::chrono::milliseconds(700));
   }
 
   void Dismiss() {
@@ -1512,16 +1506,23 @@ struct MubiCompanion {
     // "Always show label" means persistent idle text, NOT a recurring
     // five-second idle timer that repeatedly wakes and recreates Mubi.
     if (message.empty()) return;
+    ScheduleLabelReturn(std::chrono::milliseconds(5000));
+  }
+
+  // A reused timer must always have the same callback, irrespective of
+  // whether an acknowledgement or a transient label first allocated it.
+  void ScheduleLabelReturn(std::chrono::milliseconds delay) {
+    if (label_timer) label_timer.Stop();
     if (!label_timer) {
-      label_timer = make_timer(std::chrono::milliseconds(5000), false,
-                               [this] {
-                                 if (visit_phase != VisitPhase::None)
-                                   BeginReturn();
-                                 else
-                                   ShowIdle();
-                               });
+      label_timer = make_timer(delay, false, [this] {
+        if (IsDueState(anim_state)) return;
+        if (visit_phase != VisitPhase::None)
+          BeginReturn();
+        else
+          ShowIdle();
+      });
     }
-    label_timer.Interval(std::chrono::milliseconds(5000));
+    label_timer.Interval(delay);
     label_timer.Start();
   }
 
