@@ -59,7 +59,10 @@ do{
   } catch { eprint("warning: screenshot unavailable: \(error)") }
   // Exercise a real pet interaction before completing the reminder.
   try require(pressFirst(companion,"Pat Mubi"),"pet interaction is pressable")
-  _ = try wait { liveWindows().first { contains($0,"Pat Mubi") && contains($0,"Done") } }
+  // Assert the complete localized caption is exposed, not just its first word.
+  _ = try wait { liveWindows().first { contains($0,"Hehe. You found me!") } }
+  try require(liveWindows().contains { contains($0,"Mubi menu") },
+              "companion menu remains reachable while the caption is shown")
   let reactionCapture = Process()
   reactionCapture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
   reactionCapture.arguments = ["-x", out.appendingPathComponent("companion-reaction.png").path]
@@ -82,7 +85,7 @@ do{
   try require(resolved,"invitation Done resolves the invitation")
   eprint("step: all assertions passed")
   try JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility.json"))
-  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:invitation-done"],"assertions":["packaged SwiftUI window activated","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
+  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
   guard NSRunningApplication(processIdentifier:pid)?.terminate()==true else{throw E.failure("termination rejected")}
 }catch{
   try? JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility-failure.json"))
