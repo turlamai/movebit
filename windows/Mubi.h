@@ -277,6 +277,7 @@ struct MubiCompanion {
     mubi_trace("show:enter");
     try {
       StopVisit();
+      StopPlay();
       EnsureWindow();
       mubi_trace("show:ensure-ok");
       attending = IsDueState(state);
@@ -1470,7 +1471,10 @@ struct MubiCompanion {
       case MubiState::Ack: ms = 450; break;
       default: ms = 0; break;  // eyes/idle/focus are the quietest poses
     }
-    if (ms == 0 || motion == "still") return;
+    BOOL client_animation_enabled = TRUE;
+    ::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
+                            &client_animation_enabled, 0);
+    if (ms == 0 || motion == "still" || !client_animation_enabled) return;
     anim_progress = 0.0;
     anim_total_ticks = ms / 33 + 1;
     if (!anim_timer) {
@@ -1605,7 +1609,7 @@ struct MubiCompanion {
     ApplyPlacementStyle(false);
   }
 
-  void StartAct(int kind, bool attending) {
+  void StartAct(int kind, bool /*attending*/) {
     if (act_timer) act_timer.Stop();
     act = kind;
     act_side = (::GetTickCount64() % 2) == 0 ? 1.0 : -1.0;
@@ -1613,7 +1617,7 @@ struct MubiCompanion {
     act_total_ticks = 600.0 / 33.0 + 1.0;
     if (!act_timer) {
       act_timer = make_timer(std::chrono::milliseconds(33), true,
-                             [this, attending] {
+                             [this] {
         act_progress = std::min(
             1.0, act_progress + 1.0 / act_total_ticks);
         Render(anim_state, current_message);
@@ -1621,7 +1625,7 @@ struct MubiCompanion {
           if (act_timer) act_timer.Stop();
           act = 0;
           act_progress = 1.0;
-          SchedulePlay(attending);
+          SchedulePlay(this->attending);
         }
       });
     }
@@ -1643,15 +1647,15 @@ struct MubiCompanion {
                   : 12000 + (::GetTickCount64() % 10000));
     if (!play_timer) {
       play_timer = make_timer(std::chrono::milliseconds(ms), false,
-                              [this, attending] {
+                              [this] {
         if (play_timer) play_timer.Stop();
-        if (motion == "still" || quiet || attending != this->attending) {
+        if (motion == "still" || quiet) {
           return;
         }
-        int const kind = attending
-            ? static_cast<int>(::GetTickCount64() % 3) + 1
+        int const kind = this->attending
+            ? static_cast<int>(::GetTickCount64() % 2) + 1
             : (::GetTickCount64() % 2 == 0 ? 4 : 1);
-        StartAct(kind, attending);
+        StartAct(kind, this->attending);
       });
     }
     play_timer.Interval(std::chrono::milliseconds(ms));
