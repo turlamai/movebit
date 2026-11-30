@@ -535,6 +535,7 @@ struct MubiCharacterView: View {
                     .rotationEffect(.degrees(45))
                     .offset(y: 4)
             }
+            .shadow(color: Color.black.opacity(dark ? 0.24 : 0.10), radius: 5, y: 2)
             .padding(.bottom, 6)
     }
 
@@ -726,6 +727,7 @@ struct CompanionInvitationCard: View {
 struct CompanionMenuButton: View {
     var onOpen: (NSRect) -> Void
     @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
 
     private var dark: Bool { scheme == .dark }
 
@@ -741,8 +743,8 @@ struct CompanionMenuButton: View {
                     .frame(width: 36, height: 28)
                     .background(
                         Capsule()
-                            .fill(dark ? Color(hex: "#282622").opacity(0.65)
-                                       : Color(hex: "#F8F7F3").opacity(0.65)))
+                            .fill(dark ? Color(hex: "#282622").opacity(hovered ? 1 : 0.90)
+                                       : Color(hex: "#F8F7F3").opacity(hovered ? 1 : 0.94)))
                     .overlay(Capsule()
                         .strokeBorder(dark ? Color.white.opacity(0.12)
                                            : Color.black.opacity(0.10),
@@ -750,6 +752,7 @@ struct CompanionMenuButton: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .onHover { hovered = $0 }
             .focusable()
             .accessibilityLabel(L10n.t("pet.menuOpen"))
             .help(L10n.t("pet.menuOpen"))
