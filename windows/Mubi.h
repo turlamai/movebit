@@ -1075,7 +1075,7 @@ struct MubiCompanion {
               static_cast<float>(lay.later.bottom - lay.later.top));
           Gdiplus::GraphicsPath tag_path;
           float const tag_cap = tag_box.Height;
-          tag_path.AddArc(tag_box.X, tag_box.Y, tag_cap, tag_cap, 180, 180);
+          tag_path.AddArc(tag_box.X, tag_box.Y, tag_cap, tag_cap, 90, 180);
           tag_path.AddArc(tag_box.X + tag_box.Width - tag_cap, tag_box.Y,
                           tag_cap, tag_cap, 270, 180);
           tag_path.CloseFigure();
@@ -1307,7 +1307,7 @@ struct MubiCompanion {
         Gdiplus::GraphicsPath menu_path;
         {
           float const r_cap = menu_box.Height;
-          menu_path.AddArc(menu_box.X, menu_box.Y, r_cap, r_cap, 180, 180);
+          menu_path.AddArc(menu_box.X, menu_box.Y, r_cap, r_cap, 90, 180);
           menu_path.AddArc(menu_box.X + menu_box.Width - r_cap, menu_box.Y,
                            r_cap, r_cap, 270, 180);
           menu_path.CloseFigure();
