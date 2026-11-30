@@ -100,18 +100,18 @@ enum MubiArt {
     static let ackGlint = "M 84 56 L 86 60.5 L 90.5 62 L 86 63.5 L 84 68 L 82 63.5 L 77.5 62 L 82 60.5 Z"
     // Water cup + holding hand: absolute canvas paths from the prototype
     // petArt (design/prototype/shared.js) — bottom-right of the body.
-    static let cupBody = "M 76 89 h 20 l -2 22 H 78 Z"
-    static let cupWater = "M 80 100 h 13 l -1 9 H 81 Z"
-    static let cupHandle = "M 96 93 h 4 q 6 7 -5 10"
-    static let cupHand = "M 77 99 q -9 -4 -12 2"
+    static let cupBody = "M 76 89 L 96 89 L 94 111 L 78 111 Z"
+    static let cupWater = "M 80 100 L 93 100 L 92 109 L 81 109 Z"
+    static let cupHandle = "M 96 93 L 100 93 C 104 97.667 102.333 101 95 103"
+    static let cupHand = "M 77 99 C 71 96.333 67 97 65 101"
     // Rest props (prototype petArt): leaf at the head, move arrows at the
     // flanks, headphones over the face, gold completion sparkles.
     static let leafProp = "M 82 27 C 92 12, 104 18, 104 18 C 101 32, 85 40, 85 40 M 85 30 L 97 22"
     static let moveArrowLeft = "M 16 72 L 10 66 L 16 60"
     static let moveArrowRight = "M 105 60 L 111 66 L 105 72"
     static let headphonesBand = "M 31 64 L 31 57 C 59 31, 89 31, 89 57 L 89 64"
-    static let headphonePadLeft = "M 28 56 h 8 v 17 a 4 4 0 0 1 -4 4 h 0 a 4 4 0 0 1 -4 -4 Z"
-    static let headphonePadRight = "M 84 56 h 8 v 17 a 4 4 0 0 1 -4 4 h 0 a 4 4 0 0 1 -4 -4 Z"
+    static let headphonePadLeft = "M 28 56 L 36 56 L 36 73 C 36 75.209 34.209 77 32 77 C 29.791 77 28 75.209 28 73 Z"
+    static let headphonePadRight = "M 84 56 L 92 56 L 92 73 C 92 75.209 90.209 77 88 77 C 85.791 77 84 75.209 84 73 Z"
 
     static let eyeLeft = CGPoint(x: 46.5, y: 65)
     static let eyeRight = CGPoint(x: 73.5, y: 65)
