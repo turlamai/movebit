@@ -47,6 +47,16 @@ do{
   try require(liveWindows().contains{contains($0,"Pat Mubi")},"pet surface exposes the pat a11y contract")
   eprint("step: invitation")
   let companion=try wait{liveWindows().first{w in contains(w,"Pat Mubi") && contains(w,"Done")} ?? nil}
+  // Capture the native desktop while the isolated acceptance invitation is visible.
+  // Screenshot evidence is diagnostic, not a pixel-perfect assertion.
+  let capture = Process()
+  capture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+  capture.arguments = ["-x", out.appendingPathComponent("companion-invitation.png").path]
+  do {
+    try capture.run()
+    capture.waitUntilExit()
+    if capture.terminationStatus != 0 { eprint("warning: screenshot unavailable") }
+  } catch { eprint("warning: screenshot unavailable: \(error)") }
   try require(pressFirst(companion,"Done","AXButton"),"invitation Done pressable")
   // Resolves at once (the ledger clears); a fresh cue only arrives after
   // the next virtual-clock tick, so a short absence window is race-free.
