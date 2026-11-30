@@ -40,7 +40,12 @@ inline bool acceptance_mode() {
     char buffer[16] = {};
     size_t size = 0;
     getenv_s(&size, buffer, sizeof(buffer), "MOVEBIT_ACCEPTANCE");
-    return size > 0 && buffer[0] == '1';
+    if (size == 0 || buffer[0] != '1') return false;
+    // Opt in only on an interactive test desktop; preserve headless CI.
+    char visual[16] = {};
+    size_t visual_size = 0;
+    getenv_s(&visual_size, visual, sizeof(visual), "MOVEBIT_VISUAL_ACCEPTANCE");
+    return visual_size == 0 || visual[0] != '1';
   }();
   return value;
 }
@@ -413,8 +418,8 @@ struct MubiCompanion {
     }
     pointer_hot = hittable;
     ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-    ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER |
                        SWP_FRAMECHANGED);
   }
 
