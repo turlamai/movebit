@@ -14,7 +14,7 @@ import AppKit
 // the tray response items, or the micro-break window's 做好了. Dragging uses
 // an 8 px two-dimensional threshold with pet+invitation moving as one and
 // the position clamped to the workspace. Captions appear only around recent
-// interaction (~2.2 s), then the character returns to quiet waiting.
+// interaction (~4 s), then the character returns to quiet waiting.
 //
 // Safety contract (issue #54): the panel is non-activating and pointer-
 // through except while the cursor rests on it. The panel never crosses the
@@ -238,7 +238,7 @@ func kindWord(_ kind: String) -> String {
 @MainActor
 final class CompanionPresentation: ObservableObject {
     @Published var expression: MubiExpression = .waiting
-    /// The caption bubble shows only around recent interaction (~2.2 s) or
+    /// The caption bubble shows only around recent interaction (~4 s) or
     /// for an explicit hello (onboarding hand-off), then quiet waiting.
     @Published var chat = false
     @Published var invitation: CompanionInvitation?
@@ -689,6 +689,7 @@ struct CompanionInvitationCard: View {
                     Button {
                         selected = Set(invitation.kinds)
                         presentation.partialExpanded = true
+            refreshVisibleLayout()
                     } label: {
                         HStack(spacing: 4) {
                             Text(L10n.t("invite.partial"))
@@ -890,18 +891,23 @@ final class CompanionController: NSObject {
         ensurePresented()
     }
 
-    /// A short mood around interaction: caption + expression for ~2.2 s,
+    /// A short mood around interaction: caption + expression for ~4 s,
     /// then back to the base state. Patting rotates happy → wink → peek.
     func react(_ expression: MubiExpression, speak: Bool = true) {
         presentation.expression = expression
         presentation.chat = speak
         moodResetTask?.cancel()
+        // Give localized captions enough time to read; silent reactions stay short.
+        let duration: UInt64 = speak ? 4_000_000_000 : 600_000_000
         moodResetTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: duration)
             guard let self, !Task.isCancelled else { return }
+            self.moodResetTask = nil
             self.presentation.chat = false
             self.settleBaseExpression()
+            self.refreshVisibleLayout()
         }
+        refreshVisibleLayout()
     }
 
     /// Pat responses rotate (prototype: happy → wink → peek).
@@ -929,7 +935,7 @@ final class CompanionController: NSObject {
         }
         if dragging { return }
         if presentation.chat && presentation.expression != .waiting {
-            // Keep the recent-interaction mood visible for its 2.2 s.
+            // Keep the recent-interaction mood visible for its display interval.
             return
         }
         presentation.chat = false
@@ -947,6 +953,14 @@ final class CompanionController: NSObject {
     }
 
     // MARK: surface management
+
+    private func refreshVisibleLayout() {
+        // SwiftUI must process the published state before measuring the hosting view.
+        Task { @MainActor [weak self] in
+            guard let self, self.panel?.isVisible == true else { return }
+            self.relayout()
+        }
+    }
 
     private func ensurePresented() {
         let panel = self.panel ?? makePanel()
