@@ -368,6 +368,7 @@ struct MubiCompanion {
   std::wstring current_message;
   bool menu_hover = false;
   bool menu_tracking = false;
+  RECT rendered_menu_rect{};
 
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
                                               LPARAM l) {
@@ -1344,6 +1345,7 @@ struct MubiCompanion {
       for (int i = 0; i < pixels; ++i) alpha_cache[i] = src_bits[i * 4 + 3];
     }
     alpha_size = size;
+    rendered_menu_rect = lay.menu;
 
     mubi_detail::premultiply(static_cast<BYTE*>(bits), size.cx * size.cy);
 
@@ -1617,8 +1619,9 @@ struct MubiCompanion {
           (ex & static_cast<LONG_PTR>(WS_EX_TRANSPARENT)) == 0;
       if (on_mubi != hittable_now) ApplyPlacementStyle(on_mubi);
       POINT local{cursor.x - rect.left, cursor.y - rect.top};
-      auto const layout = ComputeLayout();
-      bool const hovered = on_mubi && ::PtInRect(&layout.menu, local) != FALSE;
+      // Reuse the actual painted rectangle; avoid measuring text and allocating
+      // GDI+ objects on every 100 ms proximity tick.
+      bool const hovered = on_mubi && ::PtInRect(&rendered_menu_rect, local) != FALSE;
       if (hovered != menu_hover) {
         menu_hover = hovered;
         Render(anim_state, current_message);
