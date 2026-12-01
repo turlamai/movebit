@@ -246,6 +246,7 @@ final class CompanionPresentation: ObservableObject {
     /// or remotely via the tray's 逐项确认.
     @Published var partialExpanded = false
     @Published var dragTilt: CGFloat = 0
+    @Published var keyboardFocusVisible = false
     /// Body height in logical units (the shipped M size, 78).
     let bodySize: CGFloat = 78
 }
@@ -276,6 +277,7 @@ struct MubiCharacterView: View {
     @State var blinking = false
     @State var landedSquish = false
     @State var nod = false
+    @FocusState var petFocused: Bool
 
     private var dark: Bool { scheme == .dark }
     private var scale: CGFloat { presentation.bodySize / MubiArt.bodyHeight }
@@ -308,6 +310,16 @@ struct MubiCharacterView: View {
         }
         .buttonStyle(.plain)
         .focusable()
+        .focused($petFocused)
+        .focusEffectDisabled()
+        .overlay {
+            if petFocused && presentation.keyboardFocusVisible {
+                RoundedRectangle(cornerRadius: 22)
+                    .strokeBorder(MubiArt.focusTint, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .onMoveCommand { direction in
             let mapped: MoveCommandDirection
             switch direction {
@@ -1151,6 +1163,7 @@ final class CompanionController: NSObject {
             guard let self, let panel = self.panel, panel.isKeyWindow else {
                 return event
             }
+            self.presentation.keyboardFocusVisible = true
             // Escape never completes anything; it only releases a drag.
             if event.keyCode == 53, self.dragging {
                 self.endDrag(commit: false)
@@ -1185,6 +1198,7 @@ final class CompanionController: NSObject {
         }
         switch event.type {
         case .leftMouseDown:
+            presentation.keyboardFocusVisible = false
             dragStart = NSEvent.mouseLocation
             dragOrigin = panel.frame.origin
             dragging = false
@@ -1199,6 +1213,7 @@ final class CompanionController: NSObject {
                 // Two-dimensional 8 px threshold (prototype Math.hypot > 8).
                 guard hypot(dx, dy) > 8 else { return event }
                 dragging = true
+                presentation.keyboardFocusVisible = false
                 installGlobalDragMonitors()
                 presentation.expression = .held
                 presentation.chat = true
