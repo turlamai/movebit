@@ -207,8 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.companion?.showAck()
         }
-        companion?.onMenuButton = { [weak self] rect in
-            self?.popupCompanionMenu(at: rect)
+        companion?.onMenuButton = { [weak self] rect, surface in
+            self?.popupCompanionMenu(at: rect, avoiding: surface)
         }
         syncCompanionConfig()
         companion?.showIdle()
@@ -364,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The pet's ••• button pops the same menu as the tray at its anchor.
     private var companionMenuHandlers: [String: () -> Void] = [:]
 
-    func popupCompanionMenu(at screenRect: NSRect) {
+    func popupCompanionMenu(at screenRect: NSRect, avoiding surface: NSRect? = nil) {
         let menu = NSMenu()
         companionMenuHandlers.removeAll()
         for item in makeTrayItems() {
@@ -391,14 +391,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } ?? NSScreen.main
         let available = screen?.visibleFrame ?? screenRect
         let size = menu.size
-        let gap: CGFloat = 12
-        // Allow for the wider invitation/caption above the narrow button.
-        let clearance: CGFloat = 140
-        let right = screenRect.midX + clearance + gap
-        let left = screenRect.midX - clearance - gap - size.width
-        let preferredX = right + size.width <= available.maxX ? right : left
-        let x = max(available.minX, min(preferredX, available.maxX - size.width))
-        let y = min(available.maxY, max(screenRect.maxY, available.minY + size.height))
+        let gap: CGFloat = 6
+        let occupied = surface ?? screenRect
+        let maxX = max(available.minX, available.maxX - size.width)
+        let minTop = min(available.maxY, available.minY + size.height)
+        func clampX(_ x: CGFloat) -> CGFloat {
+            max(available.minX, min(x, maxX))
+        }
+        func clampTop(_ y: CGFloat) -> CGFloat {
+            max(minTop, min(y, available.maxY))
+        }
+        // Prefer the actual button edge. At the desktop bottom, choose the
+        // nearest side that clears the current surface, not a fixed radius.
+        let below = NSPoint(x: clampX(screenRect.midX - size.width / 2),
+                            y: screenRect.minY - gap)
+        let right = NSPoint(x: occupied.maxX + gap, y: clampTop(screenRect.maxY))
+        let left = NSPoint(x: occupied.minX - gap - size.width, y: clampTop(screenRect.maxY))
+        let above = NSPoint(x: below.x, y: occupied.maxY + gap + size.height)
+        func fits(_ point: NSPoint) -> Bool {
+            let frame = NSRect(x: point.x, y: point.y - size.height,
+                               width: size.width, height: size.height)
+            return available.contains(frame) && !frame.intersects(occupied)
+        }
+        let sides = [left, right].sorted {
+            abs($0.x + size.width / 2 - screenRect.midX) <
+            abs($1.x + size.width / 2 - screenRect.midX)
+        }
+        let candidates = [below] + sides + [above]
+        let position = candidates.first(where: fits) ??
+            NSPoint(x: clampX(sides[0].x), y: clampTop(screenRect.maxY))
+        let x = position.x
+        let y = position.y
         menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: nil)
     }
 
