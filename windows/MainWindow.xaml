@@ -14,48 +14,10 @@
              (.window-tabs button.selected = surface + hairline border,
              no accent fill) replace emoji placeholders and the default
              WinUI ToggleButton accent. Window.Resources is not available
-             to the WinUI3 XAML compiler, so the styles live on the root
-             ScrollViewer. -->
+             to the WinUI3 XAML compiler, so the styles live on the root Grid. -->
         <Grid.Resources>
             <ResourceDictionary>
-              <ResourceDictionary.ThemeDictionaries>
-                <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="MovebitAppBgBrush" Color="#F8F7F3" />
-                    <SolidColorBrush x:Key="MovebitCardBgBrush" Color="#FFFFFF" />
-                    <SolidColorBrush x:Key="MovebitCardBorderBrush" Color="#EAE2D6" />
-                    <SolidColorBrush x:Key="MovebitInkPrimaryBrush" Color="#26241F" />
-                    <SolidColorBrush x:Key="MovebitInkSecondaryBrush" Color="#655F55" />
-                    <SolidColorBrush x:Key="MovebitInkMutedBrush" Color="#8B857A" />
-                    <SolidColorBrush x:Key="MovebitAccentBrush" Color="#A7472C" />
-                    <SolidColorBrush x:Key="MovebitTrackBgBrush" Color="#EAE3D7" />
-                    <SolidColorBrush x:Key="MovebitTitlebarBgBrush" Color="#F0EEE8" />
-                    <SolidColorBrush x:Key="MovebitRunningGreenBrush" Color="#267344" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="MovebitAppBgBrush" Color="#282622" />
-                    <SolidColorBrush x:Key="MovebitCardBgBrush" Color="#2A2622" />
-                    <SolidColorBrush x:Key="MovebitCardBorderBrush" Color="#3A352E" />
-                    <SolidColorBrush x:Key="MovebitInkPrimaryBrush" Color="#F1EBDF" />
-                    <SolidColorBrush x:Key="MovebitInkSecondaryBrush" Color="#C0B5A4" />
-                    <SolidColorBrush x:Key="MovebitInkMutedBrush" Color="#A79D8D" />
-                    <SolidColorBrush x:Key="MovebitAccentBrush" Color="#EFAA85" />
-                    <SolidColorBrush x:Key="MovebitTrackBgBrush" Color="#39332C" />
-                    <SolidColorBrush x:Key="MovebitTitlebarBgBrush" Color="#302D28" />
-                    <SolidColorBrush x:Key="MovebitRunningGreenBrush" Color="#8BCE9D" />
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="HighContrast">
-                    <SolidColorBrush x:Key="MovebitAppBgBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="MovebitCardBgBrush" Color="{ThemeResource SystemColorWindowColor}" />
-                    <SolidColorBrush x:Key="MovebitCardBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MovebitInkPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MovebitInkSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MovebitInkMutedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                    <SolidColorBrush x:Key="MovebitAccentBrush" Color="{ThemeResource SystemColorHotlightColor}" />
-                    <SolidColorBrush x:Key="MovebitTrackBgBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                    <SolidColorBrush x:Key="MovebitTitlebarBgBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
-                    <SolidColorBrush x:Key="MovebitRunningGreenBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
-                </ResourceDictionary>
-              </ResourceDictionary.ThemeDictionaries>
+              
             <Style x:Key="LineGlyph" TargetType="Path">
                 <Setter Property="Fill" Value="{x:Null}" />
                 <Setter Property="Stroke" Value="{ThemeResource MovebitInkSecondaryBrush}" />
