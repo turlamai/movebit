@@ -7,7 +7,7 @@
          #A7472C. The four in-window segments (今日/历史/设置/关于) keep every
          named element of the former card layout; pages stay realized so
          each keeps its scroll position while hidden. -->
-    <ScrollViewer Background="#F8F7F3">
+    <Grid Background="#F8F7F3">
 
         <!-- #167: the prototype's linear glyph vocabulary (24x24 stroke
              paths) and the neutral selected-tab treatment
@@ -16,7 +16,7 @@
              WinUI ToggleButton accent. Window.Resources is not available
              to the WinUI3 XAML compiler, so the styles live on the root
              ScrollViewer. -->
-        <ScrollViewer.Resources>
+        <Grid.Resources>
             <Style x:Key="LineGlyph" TargetType="Path">
                 <Setter Property="Fill" Value="{x:Null}" />
                 <Setter Property="Stroke" Value="#655F55" />
@@ -80,22 +80,14 @@
                     </Setter.Value>
                 </Setter>
             </Style>
-        </ScrollViewer.Resources>
-        <StackPanel Orientation="Vertical">
-            <Grid Padding="20,14,20,0" ColumnSpacing="8">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <InfoBar Grid.Column="0"
-                         x:Name="StatusBar"
-                         IsOpen="True"
-                         IsClosable="False"
-                         Severity="Informational"
-                         Message="Starting embedded Racket CS…" />
-            </Grid>
-
+        </Grid.Resources>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
             <!-- segment tabs: 今日 / 历史 / 设置 / 关于 -->
-            <StackPanel Orientation="Horizontal" Spacing="4" Padding="20,10,20,0">
+            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="4" Padding="20,10,20,8">
                 <ToggleButton x:Name="SegToday" Content="Today"
                               Style="{StaticResource SegmentTab}"
                               IsChecked="True" Click="Segment_Click" />
@@ -110,11 +102,11 @@
                               Click="Segment_Click" />
             </StackPanel>
 
-            <Grid x:Name="SegmentHost">
+            <Grid x:Name="SegmentHost" Grid.Row="1">
 
             <!-- 今日 -->
-            <StackPanel x:Name="PageToday" Orientation="Vertical" Spacing="14"
-                        Margin="20,14,20,0">
+            <ScrollViewer x:Name="PageToday" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
                 <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
@@ -229,11 +221,12 @@
                                    FontSize="12" Foreground="#655F55" />
                     </StackPanel>
                 </Border>
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
 
             <!-- 历史 -->
-            <StackPanel x:Name="PageHistory" Orientation="Vertical" Spacing="14"
-                        Margin="20,14,20,0" Visibility="Collapsed">
+            <ScrollViewer x:Name="PageHistory" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+              <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
                 <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
@@ -336,11 +329,12 @@
                                    Foreground="#655F55" />
                     </StackPanel>
                 </Border>
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
 
             <!-- 设置 -->
-            <StackPanel x:Name="PageSettings" Orientation="Vertical" Spacing="14"
-                        Margin="20,14,20,0" Visibility="Collapsed">
+            <ScrollViewer x:Name="PageSettings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+              <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
                 <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
@@ -458,11 +452,12 @@
                         </Grid>
                     </StackPanel>
                 </Border>
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
 
             <!-- 关于 -->
-            <StackPanel x:Name="PageAbout" Orientation="Vertical" Spacing="14"
-                        Margin="20,14,20,0" Visibility="Collapsed">
+            <ScrollViewer x:Name="PageAbout" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+              <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
                 <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
@@ -559,9 +554,21 @@
 
                 <TextBlock x:Name="FooterText" Text="" FontSize="12"
                            Foreground="#8B857A" TextWrapping="Wrap" />
-            </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
 
             </Grid>
-        </StackPanel>
-    </ScrollViewer>
+            <Grid Grid.Row="2" Padding="20,4,20,8" ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <InfoBar Grid.Column="0"
+                         x:Name="StatusBar"
+                         IsOpen="True"
+                         IsClosable="False"
+                         Severity="Informational"
+                         Message="Starting embedded Racket CS…" />
+            </Grid>
+
+    </Grid>
 </Window>
