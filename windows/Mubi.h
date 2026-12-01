@@ -283,6 +283,8 @@ struct MubiCompanion {
     try {
       StopVisit();
       StopPlay();
+      if (pat_timer) pat_timer.Stop();
+      pat_expression = 0;
       EnsureWindow();
       mubi_trace("show:ensure-ok");
       attending = IsDueState(state);
@@ -336,6 +338,8 @@ struct MubiCompanion {
       ::DestroyWindow(hwnd);
       hwnd = nullptr;
     }
+    if (pat_timer) pat_timer.Stop();
+    pat_expression = 0;
     if (anim_timer) anim_timer.Stop();
     if (label_timer) label_timer.Stop();
     if (act_timer) act_timer.Stop();
@@ -365,6 +369,9 @@ struct MubiCompanion {
 
  private:
   std::wstring current_message;
+  unsigned pat_count = 0;
+  int pat_expression = 0;
+  Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
   bool menu_hover = false;
   bool menu_tracking = false;
   RECT rendered_menu_rect{};
@@ -971,7 +978,19 @@ struct MubiCompanion {
       bool const resting = state == MubiState::Eyes || state == MubiState::Focus;
       bool const smiling = state == MubiState::Ack || state == MubiState::Water ||
                            state == MubiState::Stand;
-      if (resting) {
+      if (pat_expression == 1) {
+        closed_arc("M 42 66 C 45 60, 49 60, 52 66");
+        closed_arc("M 69 66 C 72 60, 76 60, 79 66");
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+      } else if (pat_expression == 2) {
+        closed_arc("M 43 65 C 45 68, 48 68, 50 65");
+        eye(73.5, 65);
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+      } else if (pat_expression == 3) {
+        eye(49.5, 64);
+        eye(76.5, 64);
+        closed_arc("M 59 77 C 61 78.4, 63 78.4, 65 77");
+      } else if (resting) {
         closed_arc("M 43 65 C 45 68, 48 68, 50 65");
         closed_arc("M 70 65 C 72 68, 75 68, 77 65");
         // A tiny relaxed mouth keeps the resting face expressive.
@@ -1646,6 +1665,7 @@ struct MubiCompanion {
       return;
     }
     if (::PtInRect(&lay.pet, point)) {
+      ReactPat();
       if (on_pet) on_pet();
     }
   }
@@ -1689,6 +1709,25 @@ struct MubiCompanion {
   void StopProximity() {
     if (proximity_timer) proximity_timer.Stop();
     ApplyPlacementStyle(false);
+  }
+
+  void ReactPat() {
+    // Reaction is independent of the pending reminder and its lifetime.
+    if (hwnd == nullptr) return;
+    pat_expression = static_cast<int>(pat_count++ % 3) + 1;
+    StopPlay();
+    Render(anim_state, current_message);
+    if (!pat_timer) {
+      pat_timer = make_timer(std::chrono::milliseconds(4000), false, [this] {
+        pat_expression = 0;
+        if (hwnd != nullptr) {
+          Render(anim_state, current_message);
+          SchedulePlay(attending);
+        }
+      });
+    }
+    pat_timer.Stop();
+    pat_timer.Start();
   }
 
   void StartAct(int kind, bool /*attending*/) {
