@@ -387,6 +387,7 @@ struct MubiCompanion {
   bool press_pet = false;
   POINT press_screen{};
   POINT press_origin{};
+  POINT press_local{};
   RECT rendered_pet_rect{};
 
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
@@ -403,6 +404,7 @@ struct MubiCompanion {
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
     if (msg == WM_LBUTTONDOWN && self->PixelOpaque(local.x, local.y)) {
       self->press_active = true;
+      self->press_local = local;
       self->press_pet = ::PtInRect(&self->rendered_pet_rect, local) != FALSE;
       ::GetCursorPos(&self->press_screen);
       RECT frame{};
@@ -436,8 +438,14 @@ struct MubiCompanion {
       if (was_dragging) {
         self->SavePlacement();
         self->Render(self->anim_state, self->current_message);
-      } else if (self->PixelOpaque(local.x, local.y)) {
-        self->HandleCueClick(local.x, local.y);
+      } else {
+        LONG const tolerance = std::max<LONG>(4, ::MulDiv(8, ::GetDpiForWindow(h), 96));
+        if (std::abs(local.x - self->press_local.x) < tolerance &&
+            std::abs(local.y - self->press_local.y) < tolerance &&
+            self->PixelOpaque(local.x, local.y)) {
+          self->HandleCueClick(self->press_local.x, self->press_local.y);
+        }
+        self->Render(self->anim_state, self->current_message);
       }
       return 0;
     }
@@ -445,7 +453,8 @@ struct MubiCompanion {
       bool was_dragging = self->dragging;
       self->press_active = false;
       self->dragging = false;
-      if (was_dragging) self->Render(self->anim_state, self->current_message);
+      if (was_dragging) self->SavePlacement();
+      self->Render(self->anim_state, self->current_message);
     }
     return ::DefWindowProcW(h, msg, w, l);
   }
@@ -544,6 +553,8 @@ struct MubiCompanion {
     RECT bubble_confirm{0, 0, 0, 0};   // 确认所选 (expanded only)
     std::vector<RECT> bubble_checks;   // per-kind checkboxes (expanded only)
   };
+
+  CueCardLayout rendered_layout{};
 
   CueCardLayout ComputeLayout() const {
     UINT dpi = 96;
@@ -858,7 +869,7 @@ struct MubiCompanion {
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
   // UpdateLayeredWindow (which also moves the window into place).
   void Render(MubiState state, std::wstring const& message) {
-    if (hwnd == nullptr) return;
+    if (hwnd == nullptr || press_active) return;
     using namespace mubi_detail;
 
     double const s = body_height / 108.0;
@@ -1482,6 +1493,7 @@ struct MubiCompanion {
       alpha_size = lay.surface;
       rendered_menu_rect = lay.menu;
       rendered_pet_rect = lay.pet;
+      rendered_layout = lay;
     }
     ::SelectObject(mem, old);
     ::DeleteObject(dib);
@@ -1661,7 +1673,7 @@ struct MubiCompanion {
     // 只做了一部分 / 确认所选 / × 隐藏这次), the ••• button opens the menu,
     // and the character surface is companionship ONLY — a pat never
     // completes anything. The capsule and empty surface answer nothing.
-    CueCardLayout const lay = ComputeLayout();
+    CueCardLayout const& lay = rendered_layout;
     POINT const point{x, y};
     if (attending && !bubble_title.empty()) {
       if (::PtInRect(&lay.bubble_close, point)) {
@@ -1692,7 +1704,7 @@ struct MubiCompanion {
                ++i) {
             if (kind_checked[i]) selected.push_back(kind_symbols[i]);
           }
-          on_partial_confirm(selected);
+          if (!selected.empty()) on_partial_confirm(selected);
         }
         return;
       }
