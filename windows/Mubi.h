@@ -376,40 +376,70 @@ struct MubiCompanion {
   bool menu_tracking = false;
   RECT rendered_menu_rect{};
 
+  // Explicit client input: controls must never be treated as title bars.
+  bool press_active = false;
+  bool press_pet = false;
+  POINT press_screen{};
+  POINT press_origin{};
+  RECT rendered_pet_rect{};
+
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
                                               LPARAM l) {
     auto* self = reinterpret_cast<MubiCompanion*>(
         ::GetWindowLongPtrW(h, GWLP_USERDATA));
-    if (self != nullptr && self->pointer_hot) {
-      if (msg == WM_NCHITTEST) {
-        // Opaque Mubi pixels are the drag handle; the rest of the surface
-        // answers nothing (only pet/tag/tray settle an invitation).
-        POINT pt{static_cast<LONG>(static_cast<short>(l & 0xFFFF)),
-                 static_cast<LONG>(static_cast<short>((l >> 16) & 0xFFFF))};
-        ::ScreenToClient(h, &pt);
-        return self->PixelOpaque(pt.x, pt.y) ? HTCAPTION : HTCLIENT;
-      }
-      if (msg == WM_ENTERSIZEMOVE) {
-        // A drag cancels the in-flight walk and pins the window position:
-        // animation repaints must not re-home it mid-move (the old "Mubi
-        // snaps back while dragging" defect).
+    if (!self) return ::DefWindowProcW(h, msg, w, l);
+    POINT local{static_cast<LONG>(static_cast<short>(l & 0xFFFF)),
+                static_cast<LONG>(static_cast<short>((l >> 16) & 0xFFFF))};
+    if (msg == WM_NCHITTEST) {
+      ::ScreenToClient(h, &local);
+      return self->PixelOpaque(local.x, local.y) ? HTCLIENT : HTTRANSPARENT;
+    }
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_LBUTTONDOWN && self->PixelOpaque(local.x, local.y)) {
+      self->press_active = true;
+      self->press_pet = ::PtInRect(&self->rendered_pet_rect, local) != FALSE;
+      ::GetCursorPos(&self->press_screen);
+      RECT frame{};
+      ::GetWindowRect(h, &frame);
+      self->press_origin = POINT{frame.left, frame.top};
+      ::SetCapture(h);
+      return 0;
+    }
+    if (msg == WM_MOUSEMOVE && self->press_active && self->press_pet) {
+      POINT cursor{};
+      ::GetCursorPos(&cursor);
+      LONG dx = cursor.x - self->press_screen.x;
+      LONG dy = cursor.y - self->press_screen.y;
+      LONG threshold = std::max<LONG>(4, ::MulDiv(8, ::GetDpiForWindow(h), 96));
+      if (!self->dragging && (std::abs(dx) >= threshold || std::abs(dy) >= threshold)) {
         self->dragging = true;
         self->StopVisit();
-      } else if (msg == WM_EXITSIZEMOVE) {
-        self->dragging = false;
+      }
+      if (self->dragging) {
+        ::SetWindowPos(h, nullptr, self->press_origin.x + dx,
+                       self->press_origin.y + dy, 0, 0,
+                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+      }
+      return 0;
+    }
+    if (msg == WM_LBUTTONUP && self->press_active) {
+      bool was_dragging = self->dragging;
+      self->press_active = false;
+      self->dragging = false;
+      ::ReleaseCapture();
+      if (was_dragging) {
         self->SavePlacement();
         self->Render(self->anim_state, self->current_message);
-        return 0;
+      } else if (self->PixelOpaque(local.x, local.y)) {
+        self->HandleCueClick(local.x, local.y);
       }
-    }
-    if (self != nullptr && self->attending && msg == WM_LBUTTONDOWN) {
-      // Client == window (WS_POPUP): the click lands where the layered
-      // content paints. Character = pet/Done, Later tag = snooze.
-      LONG const x = static_cast<LONG>(static_cast<short>(l & 0xFFFF));
-      LONG const y = static_cast<LONG>(static_cast<short>(
-          (l >> 16) & 0xFFFF));
-      self->HandleCueClick(x, y);
       return 0;
+    }
+    if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
+      bool was_dragging = self->dragging;
+      self->press_active = false;
+      self->dragging = false;
+      if (was_dragging) self->Render(self->anim_state, self->current_message);
     }
     return ::DefWindowProcW(h, msg, w, l);
   }
@@ -1428,6 +1458,7 @@ struct MubiCompanion {
       alpha_cache.swap(next_alpha);
       alpha_size = lay.surface;
       rendered_menu_rect = lay.menu;
+      rendered_pet_rect = lay.pet;
     }
     ::SelectObject(mem, old);
     ::DeleteObject(dib);
@@ -1682,7 +1713,7 @@ struct MubiCompanion {
     }
     proximity_timer = make_timer(std::chrono::milliseconds(100), true,
                                  [this] {
-      if (hwnd == nullptr || dragging || menu_tracking) return;
+      if (hwnd == nullptr || dragging || press_active || menu_tracking) return;
       POINT cursor{};
       if (!::GetCursorPos(&cursor)) return;
       RECT rect{};
