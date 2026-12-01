@@ -6,22 +6,9 @@
 #   scripts/gen-app-icons.sh
 #
 # Outputs: assets/movebit.icns, assets/icon.ico
-# Requires: jq, rsvg-convert, iconutil (macOS), python3 (stdlib only — the
-# ICO container is assembled by hand, no Pillow).
+# Requires: jq, rsvg-convert, iconutil (macOS), node (for exact ICNS-to-ICO conversion).
 #
-# Two tile geometries share one SVG body (see emit_icon_svg):
-#   - macOS keeps the Apple grid: 824pt squircle on a 1024 canvas (100px
-#     margins, ~184 corner radius). macOS composites the canvas as-is, so
-#     the margins are part of the platform shape.
-#   - Windows uses a dense tile: the host composites the raw frame
-#     with no system mask or backdrop, so Apple-grid margins only shrink
-#     the glyph on the taskbar/desktop. The squircle fills ~95% instead.
-#
-# Every paint after the base squircle is hard-clipped to the tile. Without
-# the clip the sheen highlight bled a faint white haze past the tile edge
-# (visible in the Dock against any colored background), and at small sizes
-# the blur filter speckled near-zero-alpha garbage into the transparent
-# margins — Windows taskbar/tray composites that as dirty specks.
+# One visual master: render macOS ICNS, then copy its PNG frames into ICO.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE}[0]")/.." && pwd)"
@@ -117,11 +104,6 @@ SVG
 # macOS grid: 824 content on a 1024 canvas, ~184 corner radius, character
 # at 4.6x translate(236 121).
 emit_icon_svg "$TMP/icon-macos.svg" 100 824 184 4.6 236 121 150 560 420
-# Dense grid: 976 content (95%), corner radius scaled 184 * 976/824 = 218,
-# character at 4.6 * 976/824 = 5.45 translate(24 + 161  24 + 25) — offsets
-# scaled from the macOS tile's (136, 21).
-emit_icon_svg "$TMP/icon-dense.svg" 24 976 218 5.45 185 49 83 664 498
-
 # ---- icns (macOS, Apple grid) ----
 mkdir -p "$TMP/icon.iconset"
 for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x" \
@@ -132,7 +114,7 @@ for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x
 done
 iconutil -c icns "$TMP/icon.iconset" -o "$OUT/movebit.icns"
 
-# Windows uses the warm neutral branded tile, independently of iconutil.
+# Windows reuses the exact PNG representations embedded in macOS ICNS.
 node "$ROOT/scripts/gen-windows-icon.mjs"
 
 echo "app icons regenerated:"
