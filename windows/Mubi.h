@@ -253,8 +253,8 @@ struct MubiCompanion {
     free_x = freeX;
     free_y = freeY;
     if (hwnd != nullptr) {
-      // Reset a stale due state and its label width before redocking.
-      Show(quiet ? MubiState::Focus : MubiState::Idle, L"");
+      // Config updates must not dismiss a pending invitation or reaction.
+      Render(anim_state, current_message);
     }
   }
 
@@ -369,6 +369,12 @@ struct MubiCompanion {
 
  private:
   std::wstring current_message;
+  std::wstring ReactionCaption() const {
+    char const* key = pat_expression == 1 ? "pet.caption.happy" :
+                      pat_expression == 2 ? "pet.caption.wink" :
+                      pat_expression == 3 ? "pet.caption.peek" : nullptr;
+    return key ? std::wstring(winrt::to_hstring(l10n::t(key))) : current_message;
+  }
   unsigned pat_count = 0;
   int pat_expression = 0;
   Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
@@ -550,6 +556,7 @@ struct MubiCompanion {
     float const grid_h = static_cast<float>(140.0 * s * dp);
     float const menu_w = 36.0f * static_cast<float>(dp);
     float const menu_h = 28.0f * static_cast<float>(dp);
+    auto const caption = ReactionCaption();
     if (attending && !bubble_title.empty()) {
       // The invitation attached to the pet (2026-11-15 contract): a 248 dp
       // card above the character — heading + ×, 做到了/稍后, the 只做了一
@@ -600,7 +607,17 @@ struct MubiCompanion {
           y += note_bounds.Height + row_gap;        // note line
           body_h = y + pad;
         }
-        float const grid_total_h = grid_h + menu_h + 8.0f * static_cast<float>(dp);
+        float caption_h = 0;
+        if (!caption.empty()) {
+          Gdiplus::FontFamily caption_family(IsCjkText(caption) ? L"Microsoft YaHei UI" : L"Segoe UI");
+          Gdiplus::Font caption_font(&caption_family, 14.0f * static_cast<float>(dp), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+          Gdiplus::RectF bounds(0, 0, 0, 0);
+          graphics.MeasureString(caption.c_str(), -1, &caption_font,
+              Gdiplus::RectF(0, 0, 208.0f * static_cast<float>(dp), 4096.0f * static_cast<float>(dp)), &fmt, &bounds);
+          caption_h = std::max(std::ceil(bounds.Height), caption_font.GetHeight(&graphics)) + 24.0f * static_cast<float>(dp);
+        }
+        float const caption_space = caption_h > 0 ? caption_h + 6.0f * static_cast<float>(dp) : 0;
+        float const grid_total_h = grid_h + menu_h + caption_space + 8.0f * static_cast<float>(dp);
         float const surface_w = std::max(grid_w, card_w) + 2 * margin;
         float const surface_h = body_h + 8.0f * static_cast<float>(dp)
                                 + grid_total_h + 2 * margin;
@@ -654,7 +671,12 @@ struct MubiCompanion {
               static_cast<LONG>(confirm_y + btn_h * 0.9f)};
         }
         // Pet + menu button below the card.
-        float const card_bottom = margin + body_h;
+        float const card_bottom = margin + body_h + caption_space;
+        if (caption_h > 0) {
+          float const cap_top = margin + body_h + 8.0f * static_cast<float>(dp);
+          lay.capsule = RECT{static_cast<LONG>(cx - 120.0f * dp), static_cast<LONG>(cap_top),
+                             static_cast<LONG>(cx + 120.0f * dp), static_cast<LONG>(cap_top + caption_h)};
+        }
         lay.pet = RECT{static_cast<LONG>(cx - grid_w / 2),
                        static_cast<LONG>(card_bottom + 8.0f * dp),
                        static_cast<LONG>(cx + grid_w / 2),
@@ -667,7 +689,7 @@ struct MubiCompanion {
       ::ReleaseDC(nullptr, screen);
       return lay;
     }
-    if (current_message.empty()) {
+    if (caption.empty()) {
       // Bare character + the ••• button: the plain 120x140 design grid.
       lay.surface = SIZE{static_cast<int>(grid_w + 2 * margin),
                          static_cast<int>(grid_h + 2 * margin + menu_h
@@ -687,7 +709,7 @@ struct MubiCompanion {
     HDC screen = ::GetDC(nullptr);
     {
       Gdiplus::Graphics graphics(screen);
-      Gdiplus::FontFamily family(IsCjkText(current_message)
+      Gdiplus::FontFamily family(IsCjkText(caption)
                                      ? L"Microsoft YaHei UI"
                                      : L"Segoe UI");
       Gdiplus::Font font(&family, static_cast<float>(14 * dp),
@@ -700,7 +722,7 @@ struct MubiCompanion {
       // Measure the full localized caption, not a fixed three-line fragment.
       float const text_cap_h = 4096.0f * static_cast<float>(dp);
       Gdiplus::RectF bounds(0, 0, 0, 0);
-      graphics.MeasureString(current_message.c_str(), -1, &font,
+      graphics.MeasureString(caption.c_str(), -1, &font,
                              Gdiplus::RectF(0, 0, text_max_w, text_cap_h),
                              &fmt, &bounds);
       float const gap = 6.0f * static_cast<float>(dp);
@@ -1105,7 +1127,8 @@ struct MubiCompanion {
       // Message capsule above the character, matching macOS. The optional
       // Later pill is below the pet. Painted into the same alpha surface —
       // no second window anywhere.
-      if (!message.empty()) {
+      auto const caption = ReactionCaption();
+      if (!caption.empty() && lay.capsule.right > lay.capsule.left) {
         // GDI+ has no rounded-rect path primitive: four quarter arcs.
         // (GraphicsPath cannot be returned by value — its copy ctor is
         // protected — so the lambda fills a caller-owned path.)
@@ -1137,7 +1160,7 @@ struct MubiCompanion {
         }
         // Message: paint the complete caption using the same wrapping width as measurement.
         {
-          Gdiplus::FontFamily family(IsCjkText(message) ? L"Microsoft YaHei UI"
+          Gdiplus::FontFamily family(IsCjkText(caption) ? L"Microsoft YaHei UI"
                                                         : L"Segoe UI");
           Gdiplus::Font font(&family, 14.0f * dpf, Gdiplus::FontStyleBold,
                              Gdiplus::UnitPixel);
@@ -1150,7 +1173,7 @@ struct MubiCompanion {
           Gdiplus::RectF box(cap_box.X + 16.0f * dpf, cap_box.Y + 10.0f * dpf,
                              cap_box.Width - 32.0f * dpf,
                              cap_box.Height - 20.0f * dpf);
-          graphics.DrawString(message.c_str(), -1, &font, box, &fmt,
+          graphics.DrawString(caption.c_str(), -1, &font, box, &fmt,
                               &text_brush);
         }
         if (lay.later.right > lay.later.left) {
