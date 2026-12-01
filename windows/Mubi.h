@@ -958,7 +958,10 @@ struct MubiCompanion {
         Gdiplus::SolidBrush eye_brush(argb(255, ink_hex));
         graphics.FillEllipse(
             &eye_brush, static_cast<float>(cx - 3),
-            static_cast<float>(cy - 3.6), 6.0f, 7.2f);
+            static_cast<float>(cy - 4), 6.0f, 8.0f);
+        Gdiplus::SolidBrush catchlight(argb(217, "#FFFFFF"));
+        graphics.FillEllipse(&catchlight, static_cast<float>(cx - 1.9),
+                             static_cast<float>(cy - 2.9), 1.7f, 1.7f);
       };
       auto closed_arc = [&](char const* d) {
         Gdiplus::GraphicsPath arc;
@@ -968,9 +971,9 @@ struct MubiCompanion {
         pen.SetEndCap(Gdiplus::LineCapRound);
         graphics.DrawPath(&pen, &arc);
       };
-      bool const resting = state == MubiState::Eyes || state == MubiState::Focus;
-      bool const smiling = state == MubiState::Ack || state == MubiState::Water ||
-                           state == MubiState::Stand;
+      bool const resting = state == MubiState::Eyes || state == MubiState::Focus ||
+                           state == MubiState::Water;
+      bool const smiling = state == MubiState::Ack || state == MubiState::Stand;
       if (resting) {
         closed_arc("M 43 65 C 45 68, 48 68, 50 65");
         closed_arc("M 70 65 C 72 68, 75 68, 77 65");
@@ -979,18 +982,15 @@ struct MubiCompanion {
       } else if (smiling) {
         closed_arc("M 42 66 C 45 60, 49 60, 52 66");
         closed_arc("M 69 66 C 72 60, 76 60, 79 66");
-        if (state == MubiState::Water) {
-          closed_arc("M 57 77 C 59 80, 61 80, 63 77");
-        } else {
-          closed_arc("M 55 76 C 58 82, 62 82, 65 76");
-        }
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
       } else {
         eye(46.5, 65);
         eye(73.5, 65);
         closed_arc("M 57.5 77 C 59 78.4, 61 78.4, 62.5 77");
       }
       // Gentle cheek color; no pleading tears for ordinary companionship.
-      Gdiplus::SolidBrush blush(argb(smiling ? 100 : 48, "#E8A99D"));
+      Gdiplus::SolidBrush blush(
+          argb(smiling || state == MubiState::Water ? 153 : 71, "#E79E88"));
       graphics.FillEllipse(&blush, 29.0f, 73.5f, 14.0f, 7.0f);
       graphics.FillEllipse(&blush, 78.0f, 73.5f, 14.0f, 7.0f);
 
