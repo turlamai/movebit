@@ -7,7 +7,7 @@
          #A7472C. The four in-window segments (今日/历史/设置/关于) keep every
          named element of the former card layout; pages stay realized so
          each keeps its scroll position while hidden. -->
-    <Grid Background="#F8F7F3">
+    <Grid Background="{ThemeResource MovebitAppBgBrush}">
 
         <!-- #167: the prototype's linear glyph vocabulary (24x24 stroke
              paths) and the neutral selected-tab treatment
@@ -17,9 +17,48 @@
              to the WinUI3 XAML compiler, so the styles live on the root
              ScrollViewer. -->
         <Grid.Resources>
+            <ResourceDictionary>
+              <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="MovebitAppBgBrush" Color="#F8F7F3" />
+                    <SolidColorBrush x:Key="MovebitCardBgBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="MovebitCardBorderBrush" Color="#EAE2D6" />
+                    <SolidColorBrush x:Key="MovebitInkPrimaryBrush" Color="#26241F" />
+                    <SolidColorBrush x:Key="MovebitInkSecondaryBrush" Color="#655F55" />
+                    <SolidColorBrush x:Key="MovebitInkMutedBrush" Color="#8B857A" />
+                    <SolidColorBrush x:Key="MovebitAccentBrush" Color="#A7472C" />
+                    <SolidColorBrush x:Key="MovebitTrackBgBrush" Color="#EAE3D7" />
+                    <SolidColorBrush x:Key="MovebitTitlebarBgBrush" Color="#F0EEE8" />
+                    <SolidColorBrush x:Key="MovebitRunningGreenBrush" Color="#267344" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Dark">
+                    <SolidColorBrush x:Key="MovebitAppBgBrush" Color="#282622" />
+                    <SolidColorBrush x:Key="MovebitCardBgBrush" Color="#2A2622" />
+                    <SolidColorBrush x:Key="MovebitCardBorderBrush" Color="#3A352E" />
+                    <SolidColorBrush x:Key="MovebitInkPrimaryBrush" Color="#F1EBDF" />
+                    <SolidColorBrush x:Key="MovebitInkSecondaryBrush" Color="#C0B5A4" />
+                    <SolidColorBrush x:Key="MovebitInkMutedBrush" Color="#A79D8D" />
+                    <SolidColorBrush x:Key="MovebitAccentBrush" Color="#EFAA85" />
+                    <SolidColorBrush x:Key="MovebitTrackBgBrush" Color="#39332C" />
+                    <SolidColorBrush x:Key="MovebitTitlebarBgBrush" Color="#302D28" />
+                    <SolidColorBrush x:Key="MovebitRunningGreenBrush" Color="#8BCE9D" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="MovebitAppBgBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="MovebitCardBgBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="MovebitCardBorderBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MovebitInkPrimaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MovebitInkSecondaryBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MovebitInkMutedBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                    <SolidColorBrush x:Key="MovebitAccentBrush" Color="{ThemeResource SystemColorHotlightColor}" />
+                    <SolidColorBrush x:Key="MovebitTrackBgBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="MovebitTitlebarBgBrush" Color="{ThemeResource SystemColorButtonFaceColor}" />
+                    <SolidColorBrush x:Key="MovebitRunningGreenBrush" Color="{ThemeResource SystemColorWindowTextColor}" />
+                </ResourceDictionary>
+              </ResourceDictionary.ThemeDictionaries>
             <Style x:Key="LineGlyph" TargetType="Path">
                 <Setter Property="Fill" Value="{x:Null}" />
-                <Setter Property="Stroke" Value="#655F55" />
+                <Setter Property="Stroke" Value="{ThemeResource MovebitInkSecondaryBrush}" />
                 <Setter Property="StrokeThickness" Value="1.2" />
                 <Setter Property="StrokeStartLineCap" Value="Round" />
                 <Setter Property="StrokeEndLineCap" Value="Round" />
@@ -28,7 +67,7 @@
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="SegmentTab" TargetType="ToggleButton">
-                <Setter Property="Foreground" Value="#26241F" />
+                <Setter Property="Foreground" Value="{ThemeResource MovebitInkPrimaryBrush}" />
                 <Setter Property="FontSize" Value="13" />
                 <Setter Property="Padding" Value="10,5" />
                 <Setter Property="MinHeight" Value="32" />
@@ -46,31 +85,31 @@
                                     <VisualState x:Name="Normal" />
                                     <VisualState x:Name="PointerOver">
                                         <VisualState.Setters>
-                                            <Setter Target="Root.Background" Value="#F0EEE8" />
+                                            <Setter Target="Root.Background" Value="{ThemeResource MovebitTitlebarBgBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="Pressed">
                                         <VisualState.Setters>
-                                            <Setter Target="Root.Background" Value="#F0EEE8" />
+                                            <Setter Target="Root.Background" Value="{ThemeResource MovebitTitlebarBgBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="Disabled" />
                                     <VisualState x:Name="Checked">
                                         <VisualState.Setters>
-                                            <Setter Target="Root.Background" Value="#FFFFFF" />
-                                            <Setter Target="Root.BorderBrush" Value="#EAE2D6" />
+                                            <Setter Target="Root.Background" Value="{ThemeResource MovebitCardBgBrush}" />
+                                            <Setter Target="Root.BorderBrush" Value="{ThemeResource MovebitCardBorderBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="CheckedPointerOver">
                                         <VisualState.Setters>
-                                            <Setter Target="Root.Background" Value="#FFFFFF" />
-                                            <Setter Target="Root.BorderBrush" Value="#EAE2D6" />
+                                            <Setter Target="Root.Background" Value="{ThemeResource MovebitCardBgBrush}" />
+                                            <Setter Target="Root.BorderBrush" Value="{ThemeResource MovebitCardBorderBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="CheckedPressed">
                                         <VisualState.Setters>
-                                            <Setter Target="Root.Background" Value="#FFFFFF" />
-                                            <Setter Target="Root.BorderBrush" Value="#EAE2D6" />
+                                            <Setter Target="Root.Background" Value="{ThemeResource MovebitCardBgBrush}" />
+                                            <Setter Target="Root.BorderBrush" Value="{ThemeResource MovebitCardBorderBrush}" />
                                         </VisualState.Setters>
                                     </VisualState>
                                     <VisualState x:Name="CheckedDisabled" />
@@ -80,6 +119,7 @@
                     </Setter.Value>
                 </Setter>
             </Style>
+                    </ResourceDictionary>
         </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -107,7 +147,7 @@
             <!-- 今日 -->
             <ScrollViewer x:Name="PageToday" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
-                <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
+                <Border Background="{ThemeResource MovebitCardBgBrush}" BorderBrush="{ThemeResource MovebitCardBorderBrush}"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
                     <StackPanel Spacing="12">
@@ -120,7 +160,7 @@
                                        x:Name="TodayTitle"
                                        Text="Today"
                                        FontSize="13"
-                                       Foreground="#655F55" />
+                                       Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                             <!-- The running/paused indicator is the
                                  control: click to pause 1 h, click the
                                  paused state to resume. -->
@@ -132,22 +172,22 @@
                                     <Border x:Name="StatusDot"
                                             Width="8" Height="8"
                                             CornerRadius="4,4,4,4"
-                                            Background="#267344"
+                                            Background="{ThemeResource MovebitRunningGreenBrush}"
                                             VerticalAlignment="Center" />
                                     <TextBlock x:Name="TodayStatus"
                                                Text="—"
                                                FontSize="12.5"
-                                               Foreground="#267344" />
+                                               Foreground="{ThemeResource MovebitRunningGreenBrush}" />
                                 </StackPanel>
                             </Button>
                         </Grid>
                         <TextBlock x:Name="TodayDuration" Text="0m"
                                    FontSize="44" FontWeight="Bold"
-                                   Foreground="#26241F" />
+                                   Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                         <ProgressBar x:Name="SitBar" Minimum="0" Maximum="1"
                                      Value="0" Height="9"
-                                     Foreground="#A7472C"
-                                     Background="#EAE3D7"
+                                     Foreground="{ThemeResource MovebitAccentBrush}"
+                                     Background="{ThemeResource MovebitTrackBgBrush}"
                                      CornerRadius="4,4,4,4" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -159,11 +199,11 @@
                             <StackPanel Grid.Column="0" Spacing="2">
                                 <TextBlock x:Name="SitCycleText" Text="—"
                                            FontSize="14" FontWeight="SemiBold"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 <TextBlock x:Name="SitCycleCaption"
                                            Text="Sit cycle"
                                            FontSize="12"
-                                           Foreground="#655F55" />
+                                           Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
@@ -172,14 +212,14 @@
                                           Data="M11 4a2 2 0 1 0 4 0a2 2 0 1 0 -4 0m-1 5 3-2 3 4 3 1M13 7l-2 7 4 3 1 5M11 14l-4 6M10 9l-4 3" />
                                     <TextBlock x:Name="TodaySit" Text="0"
                                                FontSize="14" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                                 <TextBlock x:Name="TodaySitCaption"
                                            Text="Sit" FontSize="12"
-                                           Foreground="#655F55" />
+                                           Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                                 <TextBlock x:Name="DoneSit" Text=""
                                            FontSize="12"
-                                           Foreground="#8B857A" />
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" Spacing="2">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
@@ -188,14 +228,14 @@
                                           Data="M12 3C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-12ZM9 16a3 3 0 0 0 3 3" />
                                     <TextBlock x:Name="TodayWater" Text="0"
                                                FontSize="14" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                                 <TextBlock x:Name="TodayWaterCaption"
                                            Text="Water" FontSize="12"
-                                           Foreground="#655F55" />
+                                           Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                                 <TextBlock x:Name="DoneWater" Text=""
                                            FontSize="12"
-                                           Foreground="#8B857A" />
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}" />
                             </StackPanel>
                             <StackPanel Grid.Column="3" Spacing="2">
                                 <StackPanel Orientation="Horizontal" Spacing="4">
@@ -204,21 +244,21 @@
                                           Data="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12ZM9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />
                                     <TextBlock x:Name="TodayMicro" Text="0"
                                                FontSize="14" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                                 <TextBlock x:Name="TodayMicroCaption"
                                            Text="Micro" FontSize="12"
-                                           Foreground="#655F55" />
+                                           Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                                 <TextBlock x:Name="DoneMicro" Text=""
                                            FontSize="12"
-                                           Foreground="#8B857A" />
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}" />
                             </StackPanel>
                         </Grid>
                         <TextBlock x:Name="TodayNextCue" Text=""
                                    FontSize="12" FontWeight="SemiBold"
-                                   Foreground="#A7472C" TextWrapping="Wrap" />
+                                   Foreground="{ThemeResource MovebitAccentBrush}" TextWrapping="Wrap" />
                         <TextBlock x:Name="TodayCountsNote" TextWrapping="Wrap"
-                                   FontSize="12" Foreground="#655F55" />
+                                   FontSize="12" Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                     </StackPanel>
                 </Border>
               </StackPanel>
@@ -227,7 +267,7 @@
             <!-- 历史 -->
             <ScrollViewer x:Name="PageHistory" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
               <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
-                <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
+                <Border Background="{ThemeResource MovebitCardBgBrush}" BorderBrush="{ThemeResource MovebitCardBorderBrush}"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
                     <StackPanel Spacing="12">
@@ -239,10 +279,10 @@
                             <StackPanel Grid.Column="0" Spacing="2">
                                 <TextBlock x:Name="HistTitle" Text="Last 7 days"
                                            FontSize="13"
-                                           Foreground="#655F55" />
+                                           Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                                 <TextBlock x:Name="HistTotal" Text=""
                                            FontSize="12.5" FontWeight="SemiBold"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                             </StackPanel>
                             <ComboBox Grid.Column="1"
                                       x:Name="HistRange"
@@ -256,12 +296,12 @@
                     </StackPanel>
                 </Border>
 
-                <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
+                <Border Background="{ThemeResource MovebitCardBgBrush}" BorderBrush="{ThemeResource MovebitCardBorderBrush}"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
                     <StackPanel Spacing="10">
                         <TextBlock x:Name="InsightTitleLabel" Text="Insights"
-                                   FontSize="13" Foreground="#655F55" />
+                                   FontSize="13" Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                         <Grid ColumnSpacing="10" RowSpacing="10">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -271,62 +311,62 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <Border Grid.Row="0" Grid.Column="0" Background="#EAE3D7"
+                            <Border Grid.Row="0" Grid.Column="0" Background="{ThemeResource MovebitTrackBgBrush}"
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightCurrentTitle"
                                                Text="Current" FontSize="12"
-                                               Foreground="#8B857A" />
+                                               Foreground="{ThemeResource MovebitInkMutedBrush}" />
                                     <TextBlock x:Name="InsightCurrent" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Row="0" Grid.Column="1" Background="#EAE3D7"
+                            <Border Grid.Row="0" Grid.Column="1" Background="{ThemeResource MovebitTrackBgBrush}"
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightTodayLongestTitle"
                                                Text="Today longest" FontSize="12"
-                                               Foreground="#8B857A" />
+                                               Foreground="{ThemeResource MovebitInkMutedBrush}" />
                                     <TextBlock x:Name="InsightTodayLongest" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Row="1" Grid.Column="0" Background="#EAE3D7"
+                            <Border Grid.Row="1" Grid.Column="0" Background="{ThemeResource MovebitTrackBgBrush}"
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightRecentLongestTitle"
                                                Text="Recent longest" FontSize="12"
-                                               Foreground="#8B857A" />
+                                               Foreground="{ThemeResource MovebitInkMutedBrush}" />
                                     <TextBlock x:Name="InsightRecentLongest" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Row="1" Grid.Column="1" Background="#EAE3D7"
+                            <Border Grid.Row="1" Grid.Column="1" Background="{ThemeResource MovebitTrackBgBrush}"
                                     CornerRadius="12" Padding="12">
                                 <StackPanel Spacing="3">
                                     <TextBlock x:Name="InsightRecentAvgTitle"
                                                Text="Recent average" FontSize="12"
-                                               Foreground="#8B857A" />
+                                               Foreground="{ThemeResource MovebitInkMutedBrush}" />
                                     <TextBlock x:Name="InsightRecentAvg" Text="0m"
                                                FontSize="20" FontWeight="SemiBold"
-                                               Foreground="#26241F" />
+                                               Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 </StackPanel>
                             </Border>
                         </Grid>
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <TextBlock x:Name="InsightBusiestLabel"
                                        Text="Busiest" FontSize="12"
-                                       Foreground="#8B857A" />
+                                       Foreground="{ThemeResource MovebitInkMutedBrush}" />
                             <TextBlock x:Name="InsightBusiest" Text=""
                                        FontSize="12"
-                                       Foreground="#26241F" />
+                                       Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                         </StackPanel>
                         <TextBlock x:Name="InsightSedentary" Text=""
                                    FontSize="12" TextWrapping="Wrap"
-                                   Foreground="#655F55" />
+                                   Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                     </StackPanel>
                 </Border>
               </StackPanel>
@@ -335,7 +375,7 @@
             <!-- 设置 -->
             <ScrollViewer x:Name="PageSettings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
               <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
-                <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
+                <Border Background="{ThemeResource MovebitCardBgBrush}" BorderBrush="{ThemeResource MovebitCardBorderBrush}"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
                     <StackPanel Spacing="10">
@@ -346,18 +386,18 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" x:Name="SettingsTitle"
                                        Text="Settings" FontSize="13"
-                                       Foreground="#655F55" />
+                                       Foreground="{ThemeResource MovebitInkSecondaryBrush}" />
                             <TextBlock Grid.Column="1" x:Name="ConfigStatus"
                                        Text="" FontSize="12"
-                                       Foreground="#A7472C"
+                                       Foreground="{ThemeResource MovebitAccentBrush}"
                                        TextWrapping="Wrap" />
                         </Grid>
                         <TextBlock x:Name="SettingsIntro" Text=""
-                                   FontSize="12" Foreground="#8B857A"
+                                   FontSize="12" Foreground="{ThemeResource MovebitInkMutedBrush}"
                                    TextWrapping="Wrap" />
                         <TextBlock x:Name="NextCueText" Text=""
                                    FontSize="12" FontWeight="SemiBold"
-                                   Foreground="#A7472C" TextWrapping="Wrap" />
+                                   Foreground="{ThemeResource MovebitAccentBrush}" TextWrapping="Wrap" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -365,14 +405,14 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" x:Name="SetSoundLabel"
                                        Text="Sound" FontSize="13"
-                                       Foreground="#26241F" />
+                                       Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                             <ToggleSwitch Grid.Column="1" x:Name="SoundSwitch"
                                           MinWidth="0" HorizontalAlignment="Right"
                                           OnContent="" OffContent=""
                                           Toggled="Sound_Toggled" />
                         </Grid>
                         <TextBlock x:Name="SetSoundHint" Text=""
-                                   FontSize="12" Foreground="#8B857A"
+                                   FontSize="12" Foreground="{ThemeResource MovebitInkMutedBrush}"
                                    TextWrapping="Wrap" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -381,14 +421,14 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" x:Name="SetQuietHoursLabel"
                                        Text="Quiet hours" FontSize="13"
-                                       Foreground="#26241F" />
+                                       Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                             <ToggleSwitch Grid.Column="1" x:Name="QuietHoursSwitch"
                                           MinWidth="0" HorizontalAlignment="Right"
                                           OnContent="" OffContent=""
                                           Toggled="QuietHours_Toggled" />
                         </Grid>
                         <TextBlock x:Name="SetQuietHoursHint" Text=""
-                                   FontSize="12" Foreground="#8B857A"
+                                   FontSize="12" Foreground="{ThemeResource MovebitInkMutedBrush}"
                                    TextWrapping="Wrap" />
                         <StackPanel x:Name="QuietHoursPanel" Spacing="8"
                                     Visibility="Collapsed">
@@ -399,7 +439,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" x:Name="SetQuietStartLabel"
                                            Text="From" FontSize="13"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 <NumberBox Grid.Column="1" x:Name="QuietStartBox"
                                            Minimum="0" Maximum="23" SmallChange="1"
                                            Value="22" SpinButtonPlacementMode="Compact"
@@ -413,7 +453,7 @@
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0" x:Name="SetQuietEndLabel"
                                            Text="To" FontSize="13"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 <NumberBox Grid.Column="1" x:Name="QuietEndBox"
                                            Minimum="0" Maximum="23" SmallChange="1"
                                            Value="7" SpinButtonPlacementMode="Compact"
@@ -428,7 +468,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" x:Name="SetAutostartLabel"
                                        Text="Launch at login" FontSize="13"
-                                       Foreground="#26241F" />
+                                       Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                             <ToggleSwitch Grid.Column="1" x:Name="AutostartSwitch"
                                           MinWidth="0" HorizontalAlignment="Right"
                                           OnContent="" OffContent=""
@@ -441,7 +481,7 @@
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" x:Name="SetLanguageLabel"
                                        Text="Language" FontSize="13"
-                                       Foreground="#26241F" />
+                                       Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                             <ComboBox Grid.Column="1" x:Name="LanguageDrop"
                                       Width="132" HorizontalAlignment="Right"
                                       SelectionChanged="Language_SelectionChanged">
@@ -458,13 +498,13 @@
             <!-- 关于 -->
             <ScrollViewer x:Name="PageAbout" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
               <StackPanel Orientation="Vertical" Spacing="14" Margin="20,14,20,16">
-                <Border Background="#FFFFFF" BorderBrush="#EAE2D6"
+                <Border Background="{ThemeResource MovebitCardBgBrush}" BorderBrush="{ThemeResource MovebitCardBorderBrush}"
                         BorderThickness="1" CornerRadius="16"
                         Padding="20">
                     <StackPanel Spacing="12">
                         <TextBlock x:Name="AboutVersion" Text="MoveBit"
                                    FontSize="14" FontWeight="SemiBold"
-                                   Foreground="#26241F" />
+                                   Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -473,10 +513,10 @@
                             <StackPanel Grid.Column="0" Spacing="2">
                                 <TextBlock x:Name="AboutUpdateLabel"
                                            Text="Check for updates" FontSize="13"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 <TextBlock x:Name="AboutUpdateHint"
                                            Text="" FontSize="12"
-                                           Foreground="#8B857A" />
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}" />
                             </StackPanel>
                             <ToggleSwitch Grid.Column="1" x:Name="UpdatesSwitch"
                                           MinWidth="0" HorizontalAlignment="Right"
@@ -491,10 +531,10 @@
                             <StackPanel Grid.Column="0" Spacing="2">
                                 <TextBlock x:Name="AboutCheckLabel"
                                            Text="Check for updates" FontSize="13"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 <TextBlock x:Name="AboutCheckHint"
                                            Text="" FontSize="12"
-                                           Foreground="#8B857A"
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}"
                                            TextWrapping="Wrap" />
                                 <Button x:Name="UpdateCopyErrorButton"
                                         Click="UpdateCopyError_Click"
@@ -516,16 +556,16 @@
                             <StackPanel Orientation="Horizontal" Spacing="16">
                                 <HyperlinkButton x:Name="WebsiteLink"
                                                  NavigateUri="https://movebit.jrtx.site"
-                                                 Foreground="#A7472C"
+                                                 Foreground="{ThemeResource MovebitAccentBrush}"
                                                  Padding="0" FontSize="12" />
                                 <HyperlinkButton x:Name="IssueLink"
                                                  NavigateUri="https://github.com/turlamai/movebit/issues"
-                                                 Foreground="#A7472C"
+                                                 Foreground="{ThemeResource MovebitAccentBrush}"
                                                  Padding="0" FontSize="12" />
                             </StackPanel>
                             <TextBlock x:Name="AboutLicenseText"
                                        Text="" FontSize="12"
-                                       Foreground="#8B857A" />
+                                       Foreground="{ThemeResource MovebitInkMutedBrush}" />
                         </StackPanel>
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -535,14 +575,14 @@
                             <StackPanel Grid.Column="0" Spacing="2">
                                 <TextBlock x:Name="DataFolderLabel"
                                            Text="Data folder" FontSize="13"
-                                           Foreground="#26241F" />
+                                           Foreground="{ThemeResource MovebitInkPrimaryBrush}" />
                                 <TextBlock x:Name="DataFolderValue"
                                            Text="" FontSize="12"
-                                           Foreground="#8B857A"
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}"
                                            TextWrapping="Wrap" />
                                 <TextBlock x:Name="DataFolderHint"
                                            Text="" FontSize="12"
-                                           Foreground="#8B857A"
+                                           Foreground="{ThemeResource MovebitInkMutedBrush}"
                                            TextWrapping="Wrap" />
                             </StackPanel>
                             <Button Grid.Column="1" x:Name="DataFolderButton"
@@ -553,7 +593,7 @@
                 </Border>
 
                 <TextBlock x:Name="FooterText" Text="" FontSize="12"
-                           Foreground="#8B857A" TextWrapping="Wrap" />
+                           Foreground="{ThemeResource MovebitInkMutedBrush}" TextWrapping="Wrap" />
               </StackPanel>
             </ScrollViewer>
 
