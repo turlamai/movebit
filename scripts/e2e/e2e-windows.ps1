@@ -15,7 +15,31 @@ function Contains-Text($Root,[string]$Fragment) { $nodes=$Root.FindAll([System.W
 function Save-Snapshot($Root,[string]$Path) { $nodes=$Root.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.Condition]::TrueCondition); $snapshot=for($i=0;$i -lt [Math]::Min($nodes.Count,800);$i++){$n=$nodes[$i];[ordered]@{name=$n.Current.Name;controlType=$n.Current.ControlType.ProgrammaticName;automationId=$n.Current.AutomationId}}; ConvertTo-Json -InputObject @($snapshot) -Depth 4 | Set-Content -LiteralPath $Path -Encoding utf8 }
 $process=$null;$oldData=$env:MOVEBIT_DATA_DIR;$oldBootstrap=$env:MOVEBIT_BOOTSTRAP_DIR;$oldAcceptance=$env:MOVEBIT_ACCEPTANCE;$oldVisual=$env:MOVEBIT_VISUAL_ACCEPTANCE
 try { $env:MOVEBIT_DATA_DIR=$data;$env:MOVEBIT_BOOTSTRAP_DIR=$data;$env:MOVEBIT_ACCEPTANCE='1';$env:MOVEBIT_VISUAL_ACCEPTANCE=if($Visual){'1'}else{'0'};$process=Start-Process -FilePath $exe.FullName -PassThru -WorkingDirectory $repo
-  $desktop=[System.Windows.Automation.AutomationElement]::RootElement;$window=Wait-Until 'MoveBit main window' { $c=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$process.Id);$nodes=$desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$c);foreach($node in $nodes){if(Contains-Text $node 'Active today'){return $node}} }
+  $desktop=[System.Windows.Automation.AutomationElement]::RootElement
+  $condition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ProcessIdProperty,$process.Id)
+  try {
+    $window=Wait-Until 'MoveBit main window' {
+      $process.Refresh()
+      if($process.HasExited){throw "MoveBit exited during startup (exit code $($process.ExitCode))"}
+      $nodes=$desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)
+      foreach($node in $nodes){if(Contains-Text $node 'Active today'){return $node}}
+    }
+  } catch {
+    $nodes=$desktop.FindAll([System.Windows.Automation.TreeScope]::Children,$condition)
+    $windows=for($i=0;$i -lt $nodes.Count;$i++){
+      $node=$nodes[$i]
+      Save-Snapshot $node (Join-Path $output "startup-window-$i.json")
+      [ordered]@{name=$node.Current.Name;class=$node.Current.ClassName;handle=$node.Current.NativeWindowHandle}
+    }
+    $process.Refresh()
+    $exitCode=if($process.HasExited){$process.ExitCode}else{$null}
+    [ordered]@{processId=$process.Id;exited=$process.HasExited;exitCode=$exitCode;windows=@($windows)} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'startup-failure.json') -Encoding utf8
+    foreach($name in @('movebit-crash.dmp','RivetHost-mubi.log')){
+      $source=Join-Path $env:TEMP $name
+      if(Test-Path -LiteralPath $source){Copy-Item -LiteralPath $source -Destination $output -Force}
+    }
+    throw
+  }
   # The v1 app owns several windows (the pointer-through Mubi card, the main
   # window, transient cue cards); probe EVERY process window for the backend
   # state instead of assuming the first one is the main one.
