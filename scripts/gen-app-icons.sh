@@ -26,7 +26,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE}[0]")/.." && pwd)"
 TOKENS="$ROOT/assets/mubi/tokens.json"
-OUT="$ROOT/Assets"
+OUT="$ROOT/assets"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -132,30 +132,8 @@ for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x
 done
 iconutil -c icns "$TMP/icon.iconset" -o "$OUT/movebit.icns"
 
-# ---- ico (Windows: app + tray resource, dense tile) ----
-python3 - "$TMP/icon-dense.svg" "$OUT/icon.ico" <<'PY'
-import sys, subprocess, tempfile, os, struct
-svg, out = sys.argv[1], sys.argv[2]
-tmp = tempfile.mkdtemp()
-sizes = [256, 128, 64, 48, 32, 16]
-frames = []
-for s in sizes:
-    p = os.path.join(tmp, "%d.png" % s)
-    subprocess.run(["rsvg-convert", "-w", str(s), "-h", str(s), svg, "-o", p], check=True)
-    frames.append((s, open(p, "rb").read()))
-# ICO container with PNG-compressed entries (valid at every size on Vista+):
-# 6-byte header, 16-byte directory per frame, then the raw PNG payloads.
-header = struct.pack("<HHH", 0, 1, len(frames))
-dir_size = 6 + 16 * len(frames)
-directory = b""
-payload = b""
-for s, blob in frames:
-    directory += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32,
-                             len(blob), dir_size + len(payload))
-    payload += blob
-with open(out, "wb") as f:
-    f.write(header + directory + payload)
-PY
+# Windows uses the warm neutral branded tile, independently of iconutil.
+node "$ROOT/scripts/gen-windows-icon.mjs"
 
 echo "app icons regenerated:"
 ls -la "$OUT/movebit.icns" "$OUT/icon.ico"
