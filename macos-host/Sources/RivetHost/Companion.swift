@@ -823,7 +823,7 @@ final class CompanionController: NSObject {
     var onConfirmPartial: (([String]) -> Void)?
     /// The pet's ••• button with its screen rect — the host pops the same
     /// menu as the tray at that anchor.
-    var onMenuButton: ((NSRect) -> Void)?
+    var onMenuButton: ((NSRect, NSRect) -> Void)?
     /// Move-command rect → the host clamps/persists; returns the applied dx/dy.
     var onMoveCommand: ((NSRect, NSScreen?) -> Void)?
 
@@ -1035,7 +1035,7 @@ final class CompanionController: NSObject {
                 panel.level = previousLevel
                 self.refreshVisibleLayout()
             }
-            self.onMenuButton?(panel.convertToScreen(anchor))
+            self.onMenuButton?(panel.convertToScreen(anchor), panel.frame)
         }
     }
 
