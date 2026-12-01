@@ -172,8 +172,6 @@ struct MainView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            titlebar
-            Divider().overlay(Palette.cardBorder)
             segmentTabs
             ZStack {
                 segmentScroll("today") { TodaySegment() }
@@ -188,39 +186,14 @@ struct MainView: View {
         .frame(minWidth: 460, minHeight: 420)
     }
 
-    /// Compact titlebar: the leaf mark + MoveBit on the platform titlebar
-    /// row (traffic lights stay at the leading edge — 按平台标准窗口实现).
-    private var titlebar: some View {
-        HStack(spacing: 7) {
-            leafMark
-                .padding(.leading, 72) // traffic-light clearance
-            Text("MoveBit")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(Palette.inkPrimary)
-            Spacer()
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Palette.titlebarBg)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(L10n.t("win.utilityA11y"))
-    }
-
-    /// The linear SVG leaf vocabulary (prototype glyph('leaf')).
-    private var leafMark: some View {
-        LeafIcon()
-            .frame(width: 14, height: 14)
-            .foregroundColor(Palette.inkSecondary)
-    }
-
     private var segmentTabs: some View {
         HStack(spacing: 2) {
             segmentButton("today", L10n.t("seg.today"))
             segmentButton("history", L10n.t("seg.history"))
             segmentButton("settings", L10n.t("seg.settings"))
             segmentButton("about", L10n.t("seg.about"))
-            Spacer()
         }
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(Palette.titlebarBg)
