@@ -225,16 +225,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installMainWindow(model: MoveBitModel) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable,
-                                          .fullSizeContentView],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        // Compact titlebar (2026-11-15 辅助窗口): the platform titlebar row
-        // carries the traffic lights; the title text is hidden and the leaf
-        // mark + wordmark render inside the content's titlebar row.
+        // Native AppKit titlebar: centered title and system traffic lights.
+        // SwiftUI owns only the segmented navigation and page content.
         window.title = "MoveBit"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unified
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
         window.minSize = NSSize(width: 460, height: 420)
         window.contentView = NSHostingView(rootView: MainView().environmentObject(model))
         window.center()
