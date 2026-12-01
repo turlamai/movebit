@@ -5,6 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SWIFT = ROOT / "macos-host/Sources/RivetHost/Companion.swift"
+WINDOWS = ROOT / "windows/Mubi.h"
 TOKEN = re.compile(r"[MLCZ]|-?(?:\d+(?:\.\d*)?|\.\d+)")
 ARITY = {"M": 2, "L": 2, "C": 6, "Z": 0}
 
@@ -34,6 +35,16 @@ class CompanionArtTests(unittest.TestCase):
         self.assertGreaterEqual(len(paths), 15)
         for name, path in paths:
             with self.subTest(name=name):
+                validate(path)
+
+    def test_windows_paths(self):
+        source = WINDOWS.read_text(encoding="utf-8")
+        # C++ permits adjacent string literals in a single path argument.
+        calls = re.findall(r'parse_path\s*\(\s*((?:"[^"]*"\s*)+),', source)
+        self.assertGreaterEqual(len(calls), 10)
+        for literals in calls:
+            path = "".join(re.findall(r'"([^"]*)"', literals))
+            with self.subTest(path=path):
                 validate(path)
 
     def test_reject_unsupported_commands(self):
