@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.2] - 2026-12-01
+
+### Fixed
+
+- Rework native companion menu placement and stacking on macOS and Windows to reduce obstruction by the floating character.
+- Improve caption wrapping, sizing and display duration, and refine expressions, gesture timing and companion props.
+- Harden animation and timer lifecycle, drag and placement handling, and Windows layered-window rendering and hit testing.
+- Extend native acceptance coverage for companion reactions and localized caption accessibility, with diagnostic screenshot capture and a visual acceptance checklist.
+
+
 ## [0.1.1] - 2026-11-29
 
 ### Changed
