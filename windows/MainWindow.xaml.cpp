@@ -1758,12 +1758,26 @@ void MainWindow::ShowCompanionMenu() {
       kMenuBackToDesktop);
 
   RECT const pet_rect = companion_.WindowRect();
-  POINT anchor{pet_rect.left + (pet_rect.right - pet_rect.left) / 2,
-               pet_rect.bottom - 20};
-  ::SetForegroundWindow(companion_.NativeWindow());
-  UINT const chosen = ::TrackPopupMenu(
-      menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY, anchor.x,
-      anchor.y, 0, companion_.NativeWindow(), nullptr);
+  MONITORINFO monitor{};
+  monitor.cbSize = sizeof(monitor);
+  ::GetMonitorInfoW(::MonitorFromRect(&pet_rect, MONITOR_DEFAULTTONEAREST),
+                    &monitor);
+  bool const open_left = pet_rect.left - monitor.rcWork.left >
+                         monitor.rcWork.right - pet_rect.right;
+  POINT anchor{open_left ? pet_rect.left : pet_rect.right, pet_rect.bottom};
+  TPMPARAMS placement{};
+  placement.cbSize = sizeof(placement);
+  placement.rcExclude = pet_rect;
+  HWND const owner = companion_.NativeWindow();
+  ::SetWindowPos(owner, HWND_NOTOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  ::SetForegroundWindow(owner);
+  UINT const chosen = ::TrackPopupMenuEx(
+      menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY |
+                TPM_BOTTOMALIGN | (open_left ? TPM_RIGHTALIGN : TPM_LEFTALIGN),
+      anchor.x, anchor.y, owner, &placement);
+  ::SetWindowPos(owner, HWND_TOPMOST, 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   ::PostMessageW(companion_.NativeWindow(), WM_NULL, 0, 0);
   ::DestroyMenu(menu);
   auto const newest_cue_id = [&]() -> std::int64_t {

@@ -47,6 +47,32 @@ do{
   try require(liveWindows().contains{contains($0,"Pat Mubi")},"pet surface exposes the pat a11y contract")
   eprint("step: invitation")
   let companion=try wait{liveWindows().first{w in contains(w,"Pat Mubi") && contains(w,"Done")} ?? nil}
+  // Capture the native desktop while the isolated acceptance invitation is visible.
+  // Screenshot evidence is diagnostic, not a pixel-perfect assertion.
+  let capture = Process()
+  capture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+  capture.arguments = ["-x", out.appendingPathComponent("companion-invitation.png").path]
+  do {
+    try capture.run()
+    capture.waitUntilExit()
+    if capture.terminationStatus != 0 { eprint("warning: screenshot unavailable") }
+  } catch { eprint("warning: screenshot unavailable: \(error)") }
+  // Exercise a real pet interaction before completing the reminder.
+  try require(pressFirst(companion,"Pat Mubi"),"pet interaction is pressable")
+  // Assert the complete localized caption is exposed, not just its first word.
+  _ = try wait { liveWindows().first { contains($0,"Hehe. You found me!") } }
+  try require(liveWindows().contains { contains($0,"Mubi menu") },
+              "companion menu remains reachable while the caption is shown")
+  let reactionCapture = Process()
+  reactionCapture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+  reactionCapture.arguments = ["-x", out.appendingPathComponent("companion-reaction.png").path]
+  do {
+    try reactionCapture.run()
+    reactionCapture.waitUntilExit()
+    if reactionCapture.terminationStatus != 0 { eprint("warning: reaction screenshot unavailable") }
+  } catch { eprint("warning: reaction screenshot unavailable: \(error)") }
+  try require(liveWindows().contains { contains($0,"Pat Mubi") && contains($0,"Done") },
+              "petting must not complete the pending invitation")
   try require(pressFirst(companion,"Done","AXButton"),"invitation Done pressable")
   // Resolves at once (the ledger clears); a fresh cue only arrives after
   // the next virtual-clock tick, so a short absence window is race-free.
@@ -59,7 +85,7 @@ do{
   try require(resolved,"invitation Done resolves the invitation")
   eprint("step: all assertions passed")
   try JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility.json"))
-  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:invitation-done"],"assertions":["packaged SwiftUI window activated","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
+  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
   guard NSRunningApplication(processIdentifier:pid)?.terminate()==true else{throw E.failure("termination rejected")}
 }catch{
   try? JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility-failure.json"))

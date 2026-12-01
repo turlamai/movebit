@@ -81,6 +81,13 @@ jobs:
 
   # The prototype under design/ is the UI contract; its DOM interaction
   # regression gates prototype and design-test changes like code (issue #177).
+  native-companion-art:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate native companion path commands
+        run: python3 scripts/check-companion-art.py
+
   prototype-interaction:
     runs-on: ubuntu-latest
     steps:

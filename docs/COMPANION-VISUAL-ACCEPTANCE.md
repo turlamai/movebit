@@ -1,0 +1,40 @@
+# Native companion visual acceptance
+
+This checklist applies to the actual packaged Movebit hosts, not the HTML prototype. Passing build, AX/UIA, or path syntax tests is necessary but does not establish visual quality.
+
+## Evidence
+
+Record the candidate commit, OS version, display scale, locale, theme, and package version. Use an isolated test profile and a clean test desktop. Capture screenshots of the actual companion, not a mockup. Do not capture unrelated personal desktop content.
+
+## Required checks
+
+| Scenario | Pass condition |
+| --- | --- |
+| Menu, default bottom-right position | All entries visible and selectable; pet never covers the menu |
+| Menu, each work-area corner | Menu remains on the active display and avoids the companion where space permits |
+| Menu with invitation and caption | No overlap that obscures controls; Escape dismisses without recording a cue |
+| Reaction caption, English and Chinese | Entire localized sentence visible, no clipping or unexpected ellipsis |
+| Caption appearance/disappearance | Pet remains within work area; no distracting jumps |
+| Waiting, greeting, happy, wink, peek | Coherent eyes and mouth, no malformed geometry |
+| Water, move, eye rest, focus, sleep | Recognizable props, calm expressions and no distorted paths |
+| Held, landed, completion, later | Smooth feedback; no abrupt stale animation |
+| Drag and pat | Drag does not trigger pat; pat does not complete a reminder |
+| Reduced motion | Respects system setting; no unnecessary repetitive gestures |
+| Light and dark theme | Readable captions and menu controls over both light and dark desktop backgrounds |
+| Display scale and monitor changes | Windows 100/125/150/200%; macOS Retina and external display when available; no clipped controls |
+
+Repeat on macOS and Windows for supported states. Record unavailable hardware or platform-specific unsupported expressions explicitly rather than marking them passed.
+
+## Running existing acceptance
+
+Run `raco rivet acceptance --json` for the packaged platform. The macOS suite captures invitation and reaction evidence. On an interactive Windows test desktop, after packaging, run:
+
+```powershell
+pwsh -File scripts/e2e/e2e-windows.ps1 -Visual
+```
+
+The Windows visual switch is opt-in and requires a desktop session. Standard headless Windows acceptance does not exercise the companion window. Screenshot capture alone is not a visual assertion.
+
+## Release decision
+
+Attach evidence and a pass/fail/not-run result for each applicable scenario. Any observed menu obstruction, truncated localized caption, broken art, or accidental reminder completion blocks visual sign-off. Do not describe unexecuted checks as passed. A human visual review is required for character appeal; syntax validation cannot assess cuteness.
