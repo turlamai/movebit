@@ -38,7 +38,13 @@ do{
   eprint("step: native titlebar")
   try require(str(main,kAXTitleAttribute) == "MoveBit","native window title is MoveBit")
   func requireNoDuplicateTitle() throws {
-    // Native AppKit title text can itself appear as AXStaticText under\n    // AXWindow. Restrict this assertion to SwiftUI page content.\n    let scrollAreas = walk(main).filter { role($0) == "AXScrollArea" }\n    try require(!scrollAreas.isEmpty,"utility page exposes a scroll area")\n    let duplicates = scrollAreas.flatMap { walk($0) }.filter {\n      role($0) == "AXStaticText" && label($0) == "MoveBit"\n    }
+    // Native AppKit title text can itself appear as AXStaticText under
+    // AXWindow. Restrict this assertion to SwiftUI page content.
+    let scrollAreas = walk(main).filter { role($0) == "AXScrollArea" }
+    try require(!scrollAreas.isEmpty,"utility page exposes a scroll area")
+    let duplicates = scrollAreas.flatMap { walk($0) }.filter {
+      role($0) == "AXStaticText" && label($0) == "MoveBit"
+    }
     try require(duplicates.isEmpty,"no duplicate MoveBit content title outside About")
   }
   try requireNoDuplicateTitle()
