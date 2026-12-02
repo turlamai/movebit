@@ -321,18 +321,21 @@ struct MicroCard {
   bool eyes = true;
   std::int64_t seconds = 20;
   std::int64_t remaining = 20;
-  std::int64_t cue_id = 0;
+  std::int64_t eyes_eyes_cue_id = 0;
+    stretch_cue_id = 0;
+  std::int64_t stretch_cue_id = 0;
   std::string title;
   std::string invite_hint;
   std::chrono::steady_clock::time_point deadline{};
-  std::function<void(std::int64_t)> on_done;
-  std::function<void(std::int64_t)> on_hide;
+  std::function<void(std::int64_t, bool)> on_done;
   Microsoft::UI::Dispatching::DispatcherQueueTimer timer{nullptr};
 
   void Show(std::int64_t duration_seconds, std::string const& title_text,
-            std::string const& hint_text, std::int64_t id) {
+            std::string const& hint_text, std::int64_t eye_id,
+            std::int64_t stretch_id) {
     Dismiss();
-    cue_id = id;
+    eyes_cue_id = eye_id;
+    stretch_cue_id = stretch_id;
     title = title_text;
     invite_hint = hint_text;
     eyes = duration_seconds < 120;
@@ -379,7 +382,8 @@ struct MicroCard {
     build_body();
     if (timer) timer.Stop();
     timer = make_timer(std::chrono::milliseconds(250), true, [this] {
-      auto left = std::chrono::duration_cast<std::chrono::seconds>(
+      if (phase != Phase::running) return;
+      auto left = std::chrono::ceil<std::chrono::seconds>(
                       deadline - std::chrono::steady_clock::now())
                       .count();
       remaining = std::max<std::int64_t>(0, left);
@@ -417,15 +421,15 @@ struct MicroCard {
   }
 
   void DoneTapped() {
-    auto id = cue_id;
+    auto id = eyes ? eyes_cue_id : stretch_cue_id;
+    bool const completed_eyes = eyes;
     Dismiss();
-    if (id != 0 && on_done) on_done(id);
+    if (id != 0 && on_done) on_done(id, completed_eyes);
   }
 
   void HideTapped() {
-    auto id = cue_id;
+    // Closing a voluntary session must not abandon a merged invitation.
     Dismiss();
-    if (id != 0 && on_hide) on_hide(id);
   }
 
   void Dismiss() {
