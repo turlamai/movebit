@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // Pure placement geometry: candidates are scored by the distance from
 // the button to the nearest point on the menu, not its center.
