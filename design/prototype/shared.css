@@ -103,3 +103,17 @@ body { text-autospace: normal; line-break: strict; }
 .break-ring-track,.break-ring-progress{fill:none;stroke-width:5}.break-ring-track{stroke:var(--track)}.break-ring-progress{stroke:var(--accent);stroke-linecap:round;transition:stroke-dashoffset 220ms linear}
 .break-clock .timer{position:relative;margin:0;font-size:36px;font-variant-numeric:tabular-nums;line-height:1}.break-clock .timer .small{font-size:13px;color:var(--muted)}
 @media(prefers-reduced-motion:reduce){.break-ring-progress{transition:none}}
+
+/* Utility chrome is an abstract native titlebar, not a second brand header.
+   Actual macOS/Windows title placement is defined in DESIGN.md. */
+.utility-window .app-titlebar{display:grid;grid-template-columns:32px minmax(0,1fr) 32px;gap:8px;padding:4px 12px;min-height:36px}
+.utility-window .app-titlebar .window-app-mark{visibility:hidden}
+.utility-window .app-titlebar h1{grid-column:2;margin:0;text-align:center;font-size:13px}
+.utility-window .app-titlebar .sp{display:none}
+.utility-window .app-titlebar .window-close{grid-column:3}
+.utility-window .window-tabs{justify-content:center;gap:4px;padding:8px 12px;background:var(--chrome-bg)}
+.utility-window .window-tabs button{flex:0 1 auto;min-width:0;padding:6px 12px}
+/* Pointer interaction must not expose a rectangular focus outline.
+   Keyboard :focus-visible remains available. */
+.resident-companion .pet-button:focus:not(:focus-visible),
+.resident-companion [data-expression=held] .pet-button{outline:none;box-shadow:none}
