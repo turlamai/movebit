@@ -53,7 +53,11 @@ inline FrameworkElement make_health_glyph(HealthGlyph kind, double size,
       L"'>"
       L"<Path Data='" +
       health_glyph_data(kind) +
-      L"' Fill='None' Stroke='" + stroke_hex +
+      // No Fill attribute: the default null brush renders stroke-only.
+      // XAML has no "None" brush string — Fill='None' throws at parse time
+      // and took the whole micro card down (found in the 2026-11-29
+      // hands-on pass; the e2e suite never opens the card).
+      L"' Stroke='" + stroke_hex +
       L"' StrokeThickness='" + std::to_wstring(stroke_width) +
       L"' StrokeStartLineCap='Round' StrokeEndLineCap='Round' "
       L"StrokeLineJoin='Round' Width='24' Height='24'/>"

@@ -32,10 +32,11 @@ struct TrayUi {
   std::function<void()> on_check_updates;
   std::function<void()> on_exit;
   // Mandatory reminder controls (#54): the companion is pointer-through, so
-  // Done / Later / Hide / Focus live here. Actions act on the newest open
-  // cue; they are only meaningful while a cue exists but stay enabled for
-  // simplicity — an action on no cue is a backend no-op.
+  // Done / confirm / Later / Hide / Focus live here. Actions act on the
+  // newest open cue; they are only meaningful while a cue exists but stay
+  // enabled for simplicity — an action on no cue is a backend no-op.
   std::function<void()> on_cue_done;
+  std::function<void()> on_cue_confirm;
   std::function<void()> on_cue_later;
   std::function<void()> on_cue_hide;
   std::function<void()> on_focus_toggle;
@@ -91,16 +92,17 @@ struct TrayUi {
   static constexpr UINT kCallbackMessage = WM_APP + 7;
   enum MenuId {
     kMenuOpen = 1,
-    kMenuPauseToggle = 2,
-    kMenuCheckUpdates = 3,
-    kMenuExit = 4,
-    kMenuCueDone = 5,
-    kMenuCueLater = 6,
-    kMenuCueHide = 7,
-    kMenuFocusToggle = 8,
-    kMenuMubiReset = 9,
-    kMenuEyeRest = 11,
-    kMenuStretch = 12
+    kMenuCueDone = 2,
+    kMenuCueConfirm = 3,
+    kMenuCueLater = 4,
+    kMenuCueHide = 5,
+    kMenuFocusToggle = 6,
+    kMenuPauseToggle = 7,
+    kMenuEyeRest = 8,
+    kMenuStretch = 9,
+    kMenuMubiReset = 10,
+    kMenuCheckUpdates = 11,
+    kMenuExit = 12
   };
 
   bool paused_ = false;
@@ -131,36 +133,29 @@ struct TrayUi {
         if (action) action();
       };
     };
+    // Keep the same groups as the macOS companion/tray menu.
     std::vector<TrayMenuItem> items = {
-        TrayMenuItem(kMenuOpen, tray_wide(l10n::t("tray.open")),
-                     bind(on_open)),
+        TrayMenuItem(kMenuOpen, tray_wide(l10n::t("tray.open")), bind(on_open)),
     };
+    auto separator = [&] { items.emplace_back(TrayMenuItem::Type::separator); };
     if (cue_open_) {
-      items.push_back(TrayMenuItem(
-          kMenuCueDone, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done)));
-      items.push_back(TrayMenuItem(
-          kMenuCueLater, tray_wide(l10n::t("tray.cueLater")),
-          bind(on_cue_later)));
-      items.push_back(TrayMenuItem(
-          kMenuCueHide, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide)));
+      separator();
+      items.emplace_back(kMenuCueDone, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done));
+      items.emplace_back(kMenuCueConfirm, tray_wide(l10n::t("tray.confirmIndividually")), bind(on_cue_confirm));
+      items.emplace_back(kMenuCueLater, tray_wide(l10n::t("tray.cueLater")), bind(on_cue_later));
+      items.emplace_back(kMenuCueHide, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide));
     }
-    items.push_back(TrayMenuItem(
-        kMenuMubiReset, tray_wide(l10n::t("tray.resetMubi")),
-        bind(on_mubi_reset)));
-    items.push_back(TrayMenuItem(
-        kMenuPauseToggle,
-        tray_wide(l10n::t(paused_ ? "tray.resume" : "tray.pause")),
-        bind(on_pause_toggle)));
-    items.push_back(TrayMenuItem(
-        kMenuFocusToggle,
-        tray_wide(l10n::t(quiet_ ? "tray.focusOff" : "tray.focusOn")),
-        bind(on_focus_toggle)));
-    items.push_back(TrayMenuItem(TrayMenuItem::Type::separator));
-    items.push_back(TrayMenuItem(
-        kMenuCheckUpdates, tray_wide(l10n::t("tray.checkUpdate")),
-        bind(on_check_updates)));
-    items.push_back(TrayMenuItem(kMenuExit, tray_wide(l10n::t("tray.exit")),
-                                 bind(on_exit)));
+    separator();
+    items.emplace_back(kMenuEyeRest, tray_wide(l10n::t("tray.eyeRest")), bind(on_eye_rest));
+    items.emplace_back(kMenuStretch, tray_wide(l10n::t("tray.stretch")), bind(on_stretch));
+    separator();
+    items.emplace_back(kMenuPauseToggle, tray_wide(l10n::t(paused_ ? "tray.resume" : "tray.pause")), bind(on_pause_toggle));
+    items.emplace_back(kMenuFocusToggle, tray_wide(l10n::t(quiet_ ? "tray.focusOff" : "tray.focusOn")), bind(on_focus_toggle));
+    items.emplace_back(kMenuMubiReset, tray_wide(l10n::t("tray.resetMubi")), bind(on_mubi_reset));
+    separator();
+    items.emplace_back(kMenuCheckUpdates, tray_wide(l10n::t("tray.checkUpdate")), bind(on_check_updates));
+    separator();
+    items.emplace_back(kMenuExit, tray_wide(l10n::t("tray.exit")), bind(on_exit));
     return items;
   }
 };

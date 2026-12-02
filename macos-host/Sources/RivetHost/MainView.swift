@@ -262,7 +262,7 @@ struct MainView: View {
     private var statusbar: some View {
         HStack(spacing: 8) {
             Text(L10n.t("win.dataLocal"))
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundColor(Palette.inkMuted)
             Spacer()
             CompanionMenuButton { windowRect in
@@ -363,7 +363,7 @@ private struct TodaySegment: View {
             kindMetrics
 
             Text(L10n.t("today.outcomeLegend"))
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundColor(Palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -438,12 +438,12 @@ private struct TodaySegment: View {
                             .font(.system(size: 19, weight: .semibold, design: .rounded))
                             .foregroundColor(Palette.inkPrimary)
                         Text(L10n.t("today.responses"))
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundColor(Palette.inkSecondary)
                     }
                     Text(L10n.t("today.reminderCount",
                                 "\(reminderCount(kind))"))
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundColor(Palette.inkMuted)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,7 +561,7 @@ private struct HistorySegment: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top) {
                 Text(L10n.t("today.countsNote"))
-                    .font(.system(size: 11.5))
+                    .font(.system(size: 12))
                     .foregroundColor(Palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
@@ -600,7 +600,7 @@ private struct HistorySegment: View {
             insightGrid(summary)
 
             Text(busiestLine(summary))
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .foregroundColor(Palette.inkSecondary)
         }
     }
@@ -614,7 +614,7 @@ private struct HistorySegment: View {
             ? L10n.t("hist.totalLong", "\(total / 60)", "\(total % 60)")
             : L10n.t("hist.totalShort", "\(total)")
         Text(text)
-            .font(.system(size: 11.5))
+            .font(.system(size: 12))
             .foregroundColor(Palette.inkMuted)
     }
 
@@ -698,7 +698,7 @@ private struct HistoryChart: View {
         return VStack(spacing: 3) {
             if !isMonth {
                 Text(CopyFormat.compact(slice.stats.active_mins))
-                    .font(.system(size: 10, weight: slice.isToday ? .semibold : .regular))
+                    .font(.system(size: 12, weight: slice.isToday ? .semibold : .regular))
                     .foregroundColor(slice.isToday ? Palette.accent : Palette.inkMuted)
             }
             RoundedRectangle(cornerRadius: 4)
@@ -711,7 +711,7 @@ private struct HistoryChart: View {
 
     private func label(_ slice: DaySlice) -> some View {
         Text(dayLabel(slice))
-            .font(.system(size: 10.5, weight: slice.isToday ? .semibold : .regular))
+            .font(.system(size: 12, weight: slice.isToday ? .semibold : .regular))
             .foregroundColor(slice.isToday ? Palette.accent : Palette.inkSecondary)
             .frame(maxWidth: .infinity)
             .help(tooltip(slice))
@@ -778,7 +778,7 @@ private struct SettingsSegment: View {
                     model.saveConfig(model.config.with(quiet_hours_end_minutes: $0))
                 }
                 Text(L10n.t("set.quietOvernight"))
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundColor(Palette.inkMuted)
                     .padding(.leading, 12)
             }
@@ -804,7 +804,7 @@ private struct SettingsSegment: View {
 
             Text(model.configStatus.isEmpty
                  ? L10n.t("set.autosaveNote") : model.configStatus)
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundColor(model.configStatus.isEmpty
                                  ? Palette.inkMuted : Palette.accent)
         }
@@ -823,7 +823,7 @@ private struct SettingsSegment: View {
                     .font(.system(size: 13, weight: .medium))
                     .foregroundColor(Palette.inkPrimary)
                 Text(hint)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundColor(Palette.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -910,7 +910,7 @@ private struct AboutSegment: View {
                     ProgressView(value: Double(model.updatePercent), total: 100)
                         .frame(maxWidth: 160)
                     Text("\(model.updatePercent)%")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundColor(Palette.inkSecondary)
                     Button(L10n.t("upd.actionCancel")) {
                         model.cancelUpdateDownload()
@@ -923,7 +923,7 @@ private struct AboutSegment: View {
 
             if !updateHint.isEmpty {
                 Text(updateHint)
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundColor(model.updatePhase == .failed
                                      ? Palette.pausedOrange : Palette.inkMuted)
                     .multilineTextAlignment(.leading)
@@ -933,7 +933,7 @@ private struct AboutSegment: View {
             }
 
             Text("\(L10n.t("about.autoUpdate")) · \(L10n.t("about.autoUpdateHint")) \(L10n.t("about.license"))")
-                .font(.system(size: 11))
+                .font(.system(size: 12))
                 .foregroundColor(Palette.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
         }

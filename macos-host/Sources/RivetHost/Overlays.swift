@@ -211,7 +211,7 @@ private struct MicroBreakView: View {
                     controller.tuckAway()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(Palette.inkMuted)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Color.primary.opacity(0.06)))
@@ -235,20 +235,12 @@ private struct MicroBreakView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 if controller.phase == .running {
-                    Text("\(controller.remaining) \(L10n.t("micro.seconds"))")
-                        .font(.system(size: 26, weight: .semibold, design: .rounded))
-                        .foregroundColor(Palette.inkPrimary)
-                        .monospacedDigit()
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            RoundedRectangle(cornerRadius: 4).fill(Palette.trackBg)
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(Palette.accent)
-                                .frame(width: geo.size.width
-                                       * CGFloat(controller.progress))
-                        }
-                    }
-                    .frame(height: 8)
+                    // #182 countdown ring: a glanceable, non-competitive
+                    // clock — track circle, accent arc, tabular seconds
+                    // centered inside (prototype .break-clock).
+                    BreakCountdownRing(remaining: controller.remaining,
+                                       unit: L10n.t("micro.seconds"),
+                                       progress: controller.progress)
                 }
 
                 HStack(spacing: 10) {
@@ -258,7 +250,7 @@ private struct MicroBreakView: View {
                         quietButton(L10n.t("micro.stop")) { controller.stopTimer() }
                     case .ended:
                         Text(L10n.t("micro.endedHint"))
-                            .font(.system(size: 11.5))
+                            .font(.system(size: 12))
                             .foregroundColor(Palette.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)
                         primaryButton(L10n.t("micro.done")) { controller.finish() }
@@ -325,5 +317,46 @@ private struct MicroBreakView: View {
         .overlay(RoundedRectangle(cornerRadius: 8)
             .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1))
         .buttonStyle(.plain)
+    }
+}
+
+/// The micro-break countdown ring (prototype .break-clock, #182): a track
+/// circle with the remaining share as the accent arc, the seconds centered
+/// inside. Arc sweep follows remaining/duration like the prototype's
+/// stroke-dashoffset; reduced motion drops the sweep transition.
+private struct BreakCountdownRing: View {
+    let remaining: Int64
+    let unit: String
+    let progress: Double
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(Palette.trackBg, lineWidth: 5)
+            Circle()
+                .trim(from: 0, to: CGFloat(progress))
+                .stroke(Palette.accent,
+                        style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+            VStack(spacing: 2) {
+                Text("\(remaining)")
+                    .font(.system(size: 36, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundColor(Palette.inkPrimary)
+                    .lineLimit(1)
+                Text(unit)
+                    .font(.system(size: 13))
+                    .foregroundColor(Palette.inkMuted)
+            }
+            .padding(.horizontal, 20)
+        }
+        .frame(width: 144, height: 144)
+        .animation(reduceMotion ? nil : .linear(duration: 0.22),
+                   value: progress)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(remaining) \(unit)")
     }
 }

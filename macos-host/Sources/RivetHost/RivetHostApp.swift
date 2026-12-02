@@ -309,25 +309,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                      self?.model?.dismissAllPending()
                                  }))
         }
-        // Opt-in guided sessions (#94): only offered while a real cue is
-        // open, never as ambient entertainment.
-        if model.pendingCues.contains(where: { $0.kinds.contains(.micro) }) {
-            items.append(.separator)
-            items.append(.action(
-                label: L10n.t("tray.eyeRest"), identifier: "tray-eye-rest",
-                handler: { [weak self] in
-                    self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
-                                                eyes: true)
-                }))
-        }
-        if model.pendingCues.contains(where: { $0.kinds.contains(.sit) }) {
-            items.append(.action(
-                label: L10n.t("tray.stretch"), identifier: "tray-stretch",
-                handler: { [weak self] in
-                    self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
-                                                eyes: false)
-                }))
-        }
+        // Manual breaks are a standing tray entry (2026-11-26 contract
+        // 微休息: user-initiated; the prototype's tray() keeps them always
+        // reachable). With no open cue of the kind, 做好了 simply records
+        // nothing (the controller settles only the captured cue ids).
+        items.append(.separator)
+        items.append(.action(
+            label: L10n.t("tray.eyeRest"), identifier: "tray-eye-rest",
+            handler: { [weak self] in
+                self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
+                                            eyes: true)
+            }))
+        items.append(.action(
+            label: L10n.t("tray.stretch"), identifier: "tray-stretch",
+            handler: { [weak self] in
+                self?.microController?.show(cueIds: self?.openCueMap() ?? [:],
+                                            eyes: false)
+            }))
         items.append(.separator)
         items.append(.action(label: model.paused.paused ? L10n.t("tray.resume") : L10n.t("tray.pause"),
                              identifier: "tray-pause",
@@ -386,10 +384,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         menu.autoenablesItems = false
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: screenRect.minX,
-                               y: screenRect.maxY + 6),
-                   in: nil)
+        // Open beside the anchor, not above the button through the pet.
+        // NSMenu's positioning point is its upper-left corner in screen space.
+        let screen = NSScreen.screens.first {
+            $0.frame.contains(NSPoint(x: screenRect.midX, y: screenRect.midY))
+        } ?? NSScreen.main
+        let available = screen?.visibleFrame ?? screenRect
+        let size = menu.size
+        let gap: CGFloat = 12
+        // Allow for the wider invitation/caption above the narrow button.
+        let clearance: CGFloat = 140
+        let right = screenRect.midX + clearance + gap
+        let left = screenRect.midX - clearance - gap - size.width
+        let preferredX = right + size.width <= available.maxX ? right : left
+        let x = max(available.minX, min(preferredX, available.maxX - size.width))
+        let y = min(available.maxY, max(screenRect.maxY, available.minY + size.height))
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: nil)
     }
 
     @objc private func invokeCompanionMenuItem(_ sender: NSMenuItem) {

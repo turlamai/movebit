@@ -21,3 +21,6 @@ windows/RivetHost/
 
 # SwiftPM local scratch (manual swift build attempts)
 macos-host/.build/
+
+# Prototype interaction-test dev dependencies (design/tests)
+node_modules/
