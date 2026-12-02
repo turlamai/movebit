@@ -3,6 +3,10 @@
 // use the very same PNG payloads for each supported icon resolution.
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 const source = new URL('../assets/movebit.icns', import.meta.url);
 const target = new URL('../assets/icon.ico', import.meta.url);
 const input = fs.readFileSync(source);
@@ -21,7 +25,24 @@ for (let offset=8; offset<input.length;) {
   }
   offset+=length;
 }
-for(const size of [16,32,64,128,256]) assert.ok(frames.has(size), 'ICNS missing PNG frame '+size);
+// Older ICNS representations may use packed RGB or JPEG2000 rather
+// than PNG. Apple's decoder preserves the actual master artwork.
+const required = [16,32,64,128,256];
+if(required.some(size => !frames.has(size))) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'movebit-icon-'));
+  try {
+    const iconset = path.join(tmp, 'master.iconset');
+    execFileSync('iconutil', ['-c','iconset',fileURLToPath(source),'-o',iconset]);
+    for(const name of fs.readdirSync(iconset).sort()) {
+      if(!name.endsWith('.png')) continue;
+      const png = fs.readFileSync(path.join(iconset,name));
+      assert.ok(png.subarray(0,8).equals(pngSignature));
+      const w=png.readUInt32BE(16), h=png.readUInt32BE(20);
+      if(w===h && required.includes(w) && !frames.has(w)) frames.set(w,png);
+    }
+  } finally { fs.rmSync(tmp,{recursive:true,force:true}); }
+}
+for(const size of required) assert.ok(frames.has(size), 'ICNS missing decoded frame '+size);
 const entries=[...frames].sort(([a],[b])=>b-a);
 const header=Buffer.alloc(6+entries.length*16);
 header.writeUInt16LE(1,2);
