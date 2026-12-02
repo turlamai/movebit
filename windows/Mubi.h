@@ -402,6 +402,10 @@ struct MubiCompanion {
       return self->PixelOpaque(local.x, local.y) ? HTCLIENT : HTTRANSPARENT;
     }
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    // The layered companion is never a movable/resizable native frame.
+    // Only the explicit client capture below may move it.
+    if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE ||
+                                 (w & 0xFFF0) == SC_SIZE)) return 0;
     if (msg == WM_LBUTTONDOWN && self->PixelOpaque(local.x, local.y)) {
       self->press_active = true;
       self->press_local = local;
@@ -434,7 +438,7 @@ struct MubiCompanion {
       bool was_dragging = self->dragging;
       self->press_active = false;
       self->dragging = false;
-      ::ReleaseCapture();
+      if (::GetCapture() == h) ::ReleaseCapture();
       if (was_dragging) {
         self->SavePlacement();
         self->Render(self->anim_state, self->current_message);
@@ -450,11 +454,16 @@ struct MubiCompanion {
       return 0;
     }
     if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
+      // ReleaseCapture also sends WM_CAPTURECHANGED synchronously. Avoid
+      // repainting twice or ending a gesture which has already completed.
+      if (!self->press_active && !self->dragging) return 0;
       bool was_dragging = self->dragging;
       self->press_active = false;
       self->dragging = false;
+      if (msg == WM_CANCELMODE && ::GetCapture() == h) ::ReleaseCapture();
       if (was_dragging) self->SavePlacement();
       self->Render(self->anim_state, self->current_message);
+      return 0;
     }
     return ::DefWindowProcW(h, msg, w, l);
   }
@@ -473,8 +482,7 @@ struct MubiCompanion {
     pointer_hot = hittable;
     ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
     ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER |
-                       SWP_FRAMECHANGED);
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
   }
 
   // Alpha plane of the last rendered frame (straight alpha, surface-sized);
