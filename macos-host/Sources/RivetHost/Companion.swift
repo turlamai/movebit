@@ -1256,6 +1256,7 @@ final class CompanionController: NSObject {
     }
 
     private func endDrag(commit: Bool) {
+        let originalPosition = dragOrigin
         dragging = false
         placementSaveTask?.cancel()
         removeGlobalDragMonitors()
@@ -1269,7 +1270,12 @@ final class CompanionController: NSObject {
             react(.landed)
             refreshVisibleLayout()
         } else {
-            // Cancelled drags never submit a health response; restore pose.
+            // Restore the pre-drag position without saving the cancelled move.
+            // Clamp only if the display geometry changed during the gesture.
+            if let originalPosition, let panel {
+                panel.setFrameOrigin(originalPosition)
+                clampIntoWorkArea()
+            }
             presentation.chat = false
             settleBaseExpression()
             if panel != nil { refreshVisibleLayout() }
@@ -1278,7 +1284,7 @@ final class CompanionController: NSObject {
 
     /// Arrow keys on the focused pet: move by 8 pt within the work area.
     @objc private func moveCommandArrived(_ note: Notification) {
-        guard let panel, panel.isVisible,
+        guard !dragging, dragStart == nil, let panel, panel.isVisible,
               let direction = note.object as? MoveCommandDirection else { return }
         var frame = panel.frame
         switch direction {
