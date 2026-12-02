@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   shared-app-icon:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -36,6 +36,8 @@ jobs:
           name: shared-windows-icon
           path: assets/icon.ico
           if-no-files-found: error
+      - name: Emit public generated icon bytes for binary commit review
+        run: python3 -c 'import base64; s=base64.b64encode(open("assets/icon.ico","rb").read()).decode(); print("\n".join("ICO_DATA:"+s[i:i+512] for i in range(0,len(s),512)))'
       - name: Require committed icon to match the master
         run: git diff --exit-code -- assets/icon.ico
 
