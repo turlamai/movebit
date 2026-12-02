@@ -89,7 +89,8 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
             <!-- segment tabs: 今日 / 历史 / 设置 / 关于 -->
-            <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="4" Padding="20,10,20,8">
+            <Grid Grid.Row="0" Background="{ThemeResource MovebitTitlebarBgBrush}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="4" Padding="20,8,20,8">
                 <ToggleButton x:Name="SegToday" Content="Today"
                               Style="{StaticResource SegmentTab}"
                               IsChecked="True" Click="Segment_Click" />
@@ -103,6 +104,7 @@
                               Style="{StaticResource SegmentTab}"
                               Click="Segment_Click" />
             </StackPanel>
+            </Grid>
 
             <Grid x:Name="SegmentHost" Grid.Row="1">
 
