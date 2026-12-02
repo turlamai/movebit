@@ -19,6 +19,26 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  shared-app-icon:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Generate exact Windows icon from macOS master
+        run: node scripts/gen-windows-icon.mjs
+      - name: Verify identical icon frames
+        run: node scripts/gen-windows-icon.mjs --check
+      - name: Expose regenerated binary as reviewable artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: shared-windows-icon
+          path: assets/icon.ico
+          if-no-files-found: error
+      - name: Require committed icon to match the master
+        run: git diff --exit-code -- assets/icon.ico
+
   release-signing-contract:
     name: Offline Ed25519 release trust-root contract
     runs-on: ubuntu-latest
