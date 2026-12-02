@@ -423,12 +423,12 @@ struct MubiCharacterView: View {
 
     private func openEye(at center: CGPoint, rx: CGFloat = 3, ry: CGFloat = 4) -> some View {
         Ellipse().fill(MubiArt.ink)
+            .frame(width: rx * 2 * scale, height: ry * 2 * scale)
             .overlay(alignment: .topLeading) {
                 Circle().fill(Color.white.opacity(0.85))
                     .frame(width: 1.7 * scale, height: 1.7 * scale)
                     .padding(1.1 * scale)
             }
-            .frame(width: rx * 2 * scale, height: ry * 2 * scale)
             .offset(x: (center.x - 60) * scale, y: (center.y - 70) * scale)
     }
 

@@ -1712,6 +1712,7 @@ enum MenuCmd : UINT {
 void MainWindow::ShowCompanionMenu() {
   if (companion_.NativeWindow() == nullptr) return;
   HMENU menu = ::CreatePopupMenu();
+  if (!menu) return;
   auto add = [&](wchar_t const* label, bool enabled, UINT cmd) {
     MENUITEMINFOW item{sizeof(MENUITEMINFOW)};
     item.fMask = MIIM_ID | MIIM_STRING | MIIM_STATE;
@@ -1735,18 +1736,15 @@ void MainWindow::ShowCompanionMenu() {
     add(winrt::to_hstring(l10n::t("tray.cueHide")).c_str(), TRUE, kMenuCueHide);
   }
   add_separator();
-  add(winrt::to_hstring(l10n::t(model_.quiet ? "tray.focusOff"
-                                             : "tray.focusOn")).c_str(),
-      TRUE, kMenuFocus);
+  add(winrt::to_hstring(l10n::t("tray.eyeRest")).c_str(), TRUE, kMenuEyeRest);
+  add(winrt::to_hstring(l10n::t("tray.stretch")).c_str(), TRUE, kMenuStretch);
+  add_separator();
   add(winrt::to_hstring(l10n::t(model_.is_paused() ? "tray.resume"
                                                    : "tray.pause")).c_str(),
       TRUE, kMenuPause);
-  add_separator();
-  // Manual breaks are a standing tray entry (2026-11-26 contract 微休息,
-  // prototype tray()): always offered, not gated on a pending cue. With no
-  // open cue of the kind, 做好了 records nothing (Show(…, 0) never settles).
-  add(winrt::to_hstring(l10n::t("tray.eyeRest")).c_str(), TRUE, kMenuEyeRest);
-  add(winrt::to_hstring(l10n::t("tray.stretch")).c_str(), TRUE, kMenuStretch);
+  add(winrt::to_hstring(l10n::t(model_.quiet ? "tray.focusOff"
+                                             : "tray.focusOn")).c_str(),
+      TRUE, kMenuFocus);
   add(winrt::to_hstring(l10n::t("tray.resetMubi")).c_str(), TRUE,
       kMenuResetMubi);
   add_separator();
@@ -1754,8 +1752,6 @@ void MainWindow::ShowCompanionMenu() {
       kMenuCheckUpdate);
   add_separator();
   add(winrt::to_hstring(l10n::t("tray.exit")).c_str(), TRUE, kMenuExit);
-  add(winrt::to_hstring(l10n::t("tray.backToDesktop")).c_str(), TRUE,
-      kMenuBackToDesktop);
 
   RECT const pet_rect = companion_.WindowRect();
   MONITORINFO monitor{};
@@ -1771,14 +1767,18 @@ void MainWindow::ShowCompanionMenu() {
   HWND const owner = companion_.NativeWindow();
   ::SetWindowPos(owner, HWND_NOTOPMOST, 0, 0, 0, 0,
                  SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-  ::SetForegroundWindow(owner);
+  // Native menus need an active foreground owner; the pet itself remains nonactivating.
+  HWND const menu_owner = ::GetAncestor(owner, GA_ROOT);
+  ::SetForegroundWindow(menu_owner);
   UINT const chosen = ::TrackPopupMenuEx(
       menu, TPM_RIGHTBUTTON | TPM_RETURNCMD | TPM_NONOTIFY |
                 TPM_BOTTOMALIGN | (open_left ? TPM_RIGHTALIGN : TPM_LEFTALIGN),
-      anchor.x, anchor.y, owner, &placement);
-  ::SetWindowPos(owner, HWND_TOPMOST, 0, 0, 0, 0,
-                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-  ::PostMessageW(companion_.NativeWindow(), WM_NULL, 0, 0);
+      anchor.x, anchor.y, menu_owner, &placement);
+  if (::IsWindow(owner)) {
+    ::SetWindowPos(owner, HWND_TOPMOST, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    ::PostMessageW(owner, WM_NULL, 0, 0);
+  }
   ::DestroyMenu(menu);
   auto const newest_cue_id = [&]() -> std::int64_t {
     return model_.pending_cues.empty() ? 0 : model_.pending_cues.back().id;
