@@ -122,6 +122,15 @@ jobs:
           npm ci --prefix design/tests --no-audit --no-fund
           npm test --prefix design/tests
 
+  menu-placement-geometry:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test actual production menu positioning geometry
+        run: |
+          swiftc macos-host/Sources/RivetHost/CompanionMenuPlacement.swift scripts/e2e/menu-placement-tests.swift -o "$RUNNER_TEMP/menu-placement-tests"
+          "$RUNNER_TEMP/menu-placement-tests"
+
   host-macos:
     runs-on: macos-latest
     steps:

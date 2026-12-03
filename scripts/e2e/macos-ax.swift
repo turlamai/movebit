@@ -35,10 +35,24 @@ do{
   let windows:[AXUIElement]=try wait{let ws=liveWindows();return (ws.isEmpty == false) ? ws : nil}
   eprint("step: main window")
   let main=try wait{windows.first{contains($0,"Active today")} ?? nil}
+  eprint("step: native titlebar")
+  try require(str(main,kAXTitleAttribute) == "MoveBit","native window title is MoveBit")
+  func requireNoDuplicateTitle() throws {
+    // Native AppKit title text can itself appear as AXStaticText under
+    // AXWindow. Restrict this assertion to SwiftUI page content.
+    let scrollAreas = walk(main).filter { role($0) == "AXScrollArea" }
+    try require(!scrollAreas.isEmpty,"utility page exposes a scroll area")
+    let duplicates = scrollAreas.flatMap { walk($0) }.filter {
+      role($0) == "AXStaticText" && label($0) == "MoveBit"
+    }
+    try require(duplicates.isEmpty,"no duplicate MoveBit content title outside About")
+  }
+  try requireNoDuplicateTitle()
   eprint("step: segments")
   for (tab,marker) in [("History","Work pattern insights"),("Settings","Quiet hours"),("About","Check for updates")]{
     try require(pressFirst(main,tab),"segment button \(tab) pressable")
     _ = try wait{contains(main,marker) ? true:nil}
+    if tab == "Settings" { try requireNoDuplicateTitle() }
     eprint("step: segment \(tab) ok")
   }
   try require(pressFirst(main,"Today"),"segment button Today pressable")
@@ -85,7 +99,7 @@ do{
   try require(resolved,"invitation Done resolves the invitation")
   eprint("step: all assertions passed")
   try JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility.json"))
-  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
+  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","native MoveBit window title without duplicate Today or Settings content title","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
   guard NSRunningApplication(processIdentifier:pid)?.terminate()==true else{throw E.failure("termination rejected")}
 }catch{
   try? JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility-failure.json"))
