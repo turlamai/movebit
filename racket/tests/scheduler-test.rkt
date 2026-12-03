@@ -78,7 +78,10 @@
   (h-step-minutes! h 10)
   (check-equal? (h-active-ms h) (* 10 minute-ms))
   (check-equal? (day-stats-sit-reminders (h-stats h)) 0)
-  (check-equal? (day-stats-water-reminders (h-stats h)) 0))
+  ;; The first five-minute sample includes the unobserved 14h gap and is
+  ;; discarded. The next 60 observed minutes span midnight: cadence persists
+  ;; across rollover, so water fires in the new day's statistics.
+  (check-equal? (day-stats-water-reminders (h-stats h)) 1))
 
 ;; An unobserved suspend gap cannot be counted as active work or trigger
 ;; a stale reminder. A fresh cadence begins on the next observed tick.
