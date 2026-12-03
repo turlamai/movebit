@@ -307,14 +307,15 @@
              (string=? (day-stats-date-key stats) today)
              (not (string=? today (or (movebit-scheduler-restored-for s) ""))))
     (set-movebit-scheduler-restored-for! s today)
-    ;; Counters ADD onto the restored morning; LongestSession REPLACES, since
-    ;; the persisted value is already the day's peak (port of RestoreToday).
+    ;; Counters ADD onto the restored morning; longest session takes the
+    ;; maximum so a delayed restore cannot erase a newer observed peak.
     (set-movebit-scheduler-stats!
      s
      (day-stats (day-stats-date-key stats)
                 (+ (day-stats-active-ms stats)
                    (* (max 0 (day-record-active-minutes record)) minute-ms))
-                (* (max 0 (day-record-longest-session-minutes record)) minute-ms)
+                (max (day-stats-longest-session-ms stats)
+                     (* (max 0 (day-record-longest-session-minutes record)) minute-ms))
                 (+ (day-stats-sit-reminders stats)
                    (max 0 (day-record-sit-breaks record)))
                 (+ (day-stats-water-reminders stats)

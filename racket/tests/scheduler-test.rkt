@@ -151,3 +151,11 @@
   (scheduler-restore-today! (h-scheduler h) (day-record 120 2 3 4 55 (hasheq)))
   (check-equal? (h-active-ms h) (* 120 minute-ms))
   (check-equal? (day-stats-sit-reminders (h-stats h)) 2))
+
+;; A delayed same-day restore must never erase an already observed peak.
+(let ([h (make-harness)])
+  (h-step-minutes! h 15)
+  (scheduler-restore-today! (h-scheduler h) (day-record 30 0 0 0 10 (hasheq)))
+  (check-equal? (h-active-ms h) (* 45 minute-ms))
+  (check-equal? (h-longest-ms h) (* 15 minute-ms))
+  (check-equal? (h-session-ms h) (* 15 minute-ms)))
