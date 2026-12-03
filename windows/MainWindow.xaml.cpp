@@ -468,7 +468,7 @@ void MainWindow::HandleHealthCue(rivet_app::HealthCue const& cue) {
   }
   auto const& kinds = cue.kinds;
   if (kinds.size() == 1 && kinds[0] == rivet_app::ReminderKind::micro) {
-    micro_.Show(20, movebit::pick_micro(), l10n::t("micro.hint"), cue.id);
+    micro_.Show(20, movebit::pick_micro(), l10n::t("micro.hint"), cue.id, 0);
     CueDisplayed(cue.id);
     return;
   }
@@ -1511,30 +1511,29 @@ void MainWindow::InitTray() {
   tray_.on_open = [this]() { BringToForeground(); };
   tray_.on_pause_toggle = [this]() { TogglePause(); };
   tray_.on_mubi_reset = [this]() { companion_.ResetHome(); };
-  micro_.on_done = [this](std::int64_t id) {
+  micro_.on_done = [this](std::int64_t id, bool eyes) {
     if (api_ != nullptr) {
-      (void)api_->acknowledge_cue_async(id, [](rivet_app::Result<void>) {});
+      std::vector<rivet_app::ReminderKind> kinds{
+          eyes ? rivet_app::ReminderKind::micro : rivet_app::ReminderKind::sit};
+      (void)api_->acknowledge_cue_kinds_async(
+          id, kinds, [](rivet_app::Result<void>) {});
     }
   };
-  micro_.on_hide = [this](std::int64_t id) {
-    if (api_ != nullptr) {
-      (void)api_->abandon_cue_async(id, [](rivet_app::Result<void>) {});
+  auto show_break = [this](bool eyes) {
+    std::int64_t eye_id = 0, stretch_id = 0;
+    for (auto const& cue : model_.pending_cues) {
+      for (auto kind : cue.kinds) {
+        if (kind == rivet_app::ReminderKind::micro) eye_id = cue.id;
+        if (kind == rivet_app::ReminderKind::sit) stretch_id = cue.id;
+      }
     }
+    micro_.Show(eyes ? 20 : 120,
+                l10n::t(eyes ? "tray.eyeRest" : "stretch.title"),
+                l10n::t(eyes ? "micro.hint" : "stretch.hint"),
+                eye_id, stretch_id);
   };
-  // Manual breaks are user-initiated any time (2026-11-26 contract 微休息);
-  // with no open cue, Show(…, 0) never settles a completion.
-  tray_.on_eye_rest = [this]() {
-    auto const id = model_.pending_cues.empty()
-                        ? 0
-                        : model_.pending_cues.back().id;
-    micro_.Show(20, l10n::t("tray.eyeRest"), l10n::t("micro.hint"), id);
-  };
-  tray_.on_stretch = [this]() {
-    auto const id = model_.pending_cues.empty()
-                        ? 0
-                        : model_.pending_cues.back().id;
-    micro_.Show(120, l10n::t("stretch.title"), l10n::t("stretch.hint"), id);
-  };
+  tray_.on_eye_rest = [show_break]() { show_break(true); };
+  tray_.on_stretch = [show_break]() { show_break(false); };
   // Free drag (issue #104): dragging Mubi persists the normalized position
   // through the same config RPC; the tray Reset action clears it.
   companion_.on_placement_changed = [this](std::int64_t x, std::int64_t y) {
@@ -1780,9 +1779,6 @@ void MainWindow::ShowCompanionMenu() {
     ::PostMessageW(owner, WM_NULL, 0, 0);
   }
   ::DestroyMenu(menu);
-  auto const newest_cue_id = [&]() -> std::int64_t {
-    return model_.pending_cues.empty() ? 0 : model_.pending_cues.back().id;
-  };
   switch (chosen) {
     case kMenuOpen: BringToForeground(); break;
     case kMenuCueDone:
@@ -1805,12 +1801,10 @@ void MainWindow::ShowCompanionMenu() {
     }
     case kMenuPause: TogglePause(); break;
     case kMenuEyeRest:
-      micro_.Show(20, l10n::t("tray.eyeRest"), l10n::t("micro.hint"),
-                  newest_cue_id());
+      if (tray_.on_eye_rest) tray_.on_eye_rest();
       break;
     case kMenuStretch:
-      micro_.Show(120, l10n::t("stretch.title"), l10n::t("stretch.hint"),
-                  newest_cue_id());
+      if (tray_.on_stretch) tray_.on_stretch();
       break;
     case kMenuResetMubi: companion_.ResetHome(); break;
     case kMenuCheckUpdate:

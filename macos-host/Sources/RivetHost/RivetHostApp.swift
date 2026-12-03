@@ -593,8 +593,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installReminderPanels() {
         microController = MicroPanelController()
-        microController?.onDone = { [weak self] id in self?.model?.acknowledgeCue(id) }
-        microController?.onHide = { [weak self] id in self?.model?.abandonCue(id) }
+        microController?.onDone = { [weak self] id, kind in
+            self?.model?.acknowledgeCueKinds(id, kinds: [kind])
+        }
     }
 
     // MARK: onboarding

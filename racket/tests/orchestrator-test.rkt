@@ -238,6 +238,28 @@
   (check-equal? (oh-outcomes oh)
                 '((sit self-reported-done) (water self-reported-done))))
 
+;; A voluntary eye-rest session must settle only micro, even when all three
+;; reminders share an ID. A duplicate completion must not alter the residual.
+(let ([oh (make-oh)])
+  (oh-step-minutes! oh 60)
+  (define o (orch-harness-o oh))
+  (define id (cue-record-id (oh-last-cue oh)))
+  (check-equal? (cue-record-kinds (orchestrator-find-cue o id))
+                '(sit water micro))
+  (check-equal? (orchestrator-acknowledge-cue! o id #:kinds '(micro))
+                '(micro))
+  (check-equal? (cue-record-kinds (orchestrator-find-cue o id)) '(sit water))
+  (check-equal? (h-session-ms (orch-harness-h oh)) (* 60 minute-ms))
+  (check-false (orchestrator-acknowledge-cue! o id #:kinds '(micro)))
+  (check-equal? (oh-outcomes oh) '((micro self-reported-done)))
+  ;; Switching to stretch settles sit, not water.
+  (check-equal? (orchestrator-acknowledge-cue! o id #:kinds '(sit)) '(sit))
+  (check-equal? (h-session-ms (orch-harness-h oh)) 0)
+  (check-equal? (cue-record-kinds (orchestrator-find-cue o id)) '(water))
+  (check-equal? (length (oh-open oh)) 1)
+  (check-equal? (oh-outcomes oh)
+                '((micro self-reported-done) (sit self-reported-done))))
+
 ;; Milestones fire at exactly 3/5/8 acknowledged sit cues per day. With the
 ;; fixed cadence a sit cue arrives every 50 active minutes; answering the
 ;; latest cue each time also settles the snowball.
