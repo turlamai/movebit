@@ -321,8 +321,7 @@ struct MicroCard {
   bool eyes = true;
   std::int64_t seconds = 20;
   std::int64_t remaining = 20;
-  std::int64_t eyes_eyes_cue_id = 0;
-    stretch_cue_id = 0;
+  std::int64_t eyes_cue_id = 0;
   std::int64_t stretch_cue_id = 0;
   std::string title;
   std::string invite_hint;
@@ -433,7 +432,9 @@ struct MicroCard {
   }
 
   void Dismiss() {
-    cue_id = 0;
+    phase = Phase::invite;
+    eyes_cue_id = 0;
+    stretch_cue_id = 0;
     if (timer) timer.Stop();
     if (window) {
       window.Close();
