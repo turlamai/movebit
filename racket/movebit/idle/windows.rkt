@@ -41,7 +41,9 @@
     (define bindings (get-bindings))
     (and (list? bindings)
          (with-handlers ([exn:fail? (lambda (_) #f)])
-           (define block (malloc lastinputinfo-size 'raw))
+           ;; Pointer-free temporary storage is GC-managed. A raw allocation
+           ;; would require free on every success, failure and exception path.
+           (define block (malloc lastinputinfo-size 'atomic))
            (ptr-set! block _uint32 0 lastinputinfo-size)
            (define get-last-input-info (list-ref bindings 0))
            (define get-tick-count (list-ref bindings 1))
