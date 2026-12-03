@@ -133,48 +133,29 @@ struct TrayUi {
         if (action) action();
       };
     };
-    // Order follows the prototype's tray() (2026-11-26 contract): open,
-    // the response items, focus, pause, the standing manual breaks, reset,
-    // check updates, exit.
+    // Keep the same groups as the macOS companion/tray menu.
     std::vector<TrayMenuItem> items = {
-        TrayMenuItem(kMenuOpen, tray_wide(l10n::t("tray.open")),
-                     bind(on_open)),
+        TrayMenuItem(kMenuOpen, tray_wide(l10n::t("tray.open")), bind(on_open)),
     };
+    auto separator = [&] { items.emplace_back(TrayMenuItem::Type::separator); };
     if (cue_open_) {
-      items.push_back(TrayMenuItem(
-          kMenuCueDone, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done)));
-      items.push_back(TrayMenuItem(
-          kMenuCueConfirm, tray_wide(l10n::t("tray.confirmIndividually")),
-          bind(on_cue_confirm)));
-      items.push_back(TrayMenuItem(
-          kMenuCueLater, tray_wide(l10n::t("tray.cueLater")),
-          bind(on_cue_later)));
-      items.push_back(TrayMenuItem(
-          kMenuCueHide, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide)));
+      separator();
+      items.emplace_back(kMenuCueDone, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done));
+      items.emplace_back(kMenuCueConfirm, tray_wide(l10n::t("tray.confirmIndividually")), bind(on_cue_confirm));
+      items.emplace_back(kMenuCueLater, tray_wide(l10n::t("tray.cueLater")), bind(on_cue_later));
+      items.emplace_back(kMenuCueHide, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide));
     }
-    items.push_back(TrayMenuItem(
-        kMenuFocusToggle,
-        tray_wide(l10n::t(quiet_ ? "tray.focusOff" : "tray.focusOn")),
-        bind(on_focus_toggle)));
-    items.push_back(TrayMenuItem(
-        kMenuPauseToggle,
-        tray_wide(l10n::t(paused_ ? "tray.resume" : "tray.pause")),
-        bind(on_pause_toggle)));
-    // Manual breaks are a standing entry (contract 微休息: user-initiated),
-    // not gated on a pending cue; with no open cue 做好了 records nothing.
-    items.push_back(TrayMenuItem(
-        kMenuEyeRest, tray_wide(l10n::t("tray.eyeRest")), bind(on_eye_rest)));
-    items.push_back(TrayMenuItem(
-        kMenuStretch, tray_wide(l10n::t("tray.stretch")), bind(on_stretch)));
-    items.push_back(TrayMenuItem(
-        kMenuMubiReset, tray_wide(l10n::t("tray.resetMubi")),
-        bind(on_mubi_reset)));
-    items.push_back(TrayMenuItem(TrayMenuItem::Type::separator));
-    items.push_back(TrayMenuItem(
-        kMenuCheckUpdates, tray_wide(l10n::t("tray.checkUpdate")),
-        bind(on_check_updates)));
-    items.push_back(TrayMenuItem(kMenuExit, tray_wide(l10n::t("tray.exit")),
-                                 bind(on_exit)));
+    separator();
+    items.emplace_back(kMenuEyeRest, tray_wide(l10n::t("tray.eyeRest")), bind(on_eye_rest));
+    items.emplace_back(kMenuStretch, tray_wide(l10n::t("tray.stretch")), bind(on_stretch));
+    separator();
+    items.emplace_back(kMenuPauseToggle, tray_wide(l10n::t(paused_ ? "tray.resume" : "tray.pause")), bind(on_pause_toggle));
+    items.emplace_back(kMenuFocusToggle, tray_wide(l10n::t(quiet_ ? "tray.focusOff" : "tray.focusOn")), bind(on_focus_toggle));
+    items.emplace_back(kMenuMubiReset, tray_wide(l10n::t("tray.resetMubi")), bind(on_mubi_reset));
+    separator();
+    items.emplace_back(kMenuCheckUpdates, tray_wide(l10n::t("tray.checkUpdate")), bind(on_check_updates));
+    separator();
+    items.emplace_back(kMenuExit, tray_wide(l10n::t("tray.exit")), bind(on_exit));
     return items;
   }
 };

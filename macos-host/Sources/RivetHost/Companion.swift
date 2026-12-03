@@ -14,7 +14,7 @@ import AppKit
 // the tray response items, or the micro-break window's 做好了. Dragging uses
 // an 8 px two-dimensional threshold with pet+invitation moving as one and
 // the position clamped to the workspace. Captions appear only around recent
-// interaction (~2.2 s), then the character returns to quiet waiting.
+// interaction (~4 s), then the character returns to quiet waiting.
 //
 // Safety contract (issue #54): the panel is non-activating and pointer-
 // through except while the cursor rests on it. The panel never crosses the
@@ -100,18 +100,18 @@ enum MubiArt {
     static let ackGlint = "M 84 56 L 86 60.5 L 90.5 62 L 86 63.5 L 84 68 L 82 63.5 L 77.5 62 L 82 60.5 Z"
     // Water cup + holding hand: absolute canvas paths from the prototype
     // petArt (design/prototype/shared.js) — bottom-right of the body.
-    static let cupBody = "M 76 89 h 20 l -2 22 H 78 Z"
-    static let cupWater = "M 80 100 h 13 l -1 9 H 81 Z"
-    static let cupHandle = "M 96 93 h 4 q 6 7 -5 10"
-    static let cupHand = "M 77 99 q -9 -4 -12 2"
+    static let cupBody = "M 76 89 L 96 89 L 94 111 L 78 111 Z"
+    static let cupWater = "M 80 100 L 93 100 L 92 109 L 81 109 Z"
+    static let cupHandle = "M 96 93 L 100 93 C 104 97.667 102.333 101 95 103"
+    static let cupHand = "M 77 99 C 71 96.333 67 97 65 101"
     // Rest props (prototype petArt): leaf at the head, move arrows at the
     // flanks, headphones over the face, gold completion sparkles.
     static let leafProp = "M 82 27 C 92 12, 104 18, 104 18 C 101 32, 85 40, 85 40 M 85 30 L 97 22"
     static let moveArrowLeft = "M 16 72 L 10 66 L 16 60"
     static let moveArrowRight = "M 105 60 L 111 66 L 105 72"
     static let headphonesBand = "M 31 64 L 31 57 C 59 31, 89 31, 89 57 L 89 64"
-    static let headphonePadLeft = "M 28 56 h 8 v 17 a 4 4 0 0 1 -4 4 h 0 a 4 4 0 0 1 -4 -4 Z"
-    static let headphonePadRight = "M 84 56 h 8 v 17 a 4 4 0 0 1 -4 4 h 0 a 4 4 0 0 1 -4 -4 Z"
+    static let headphonePadLeft = "M 28 56 L 36 56 L 36 73 C 36 75.209 34.209 77 32 77 C 29.791 77 28 75.209 28 73 Z"
+    static let headphonePadRight = "M 84 56 L 92 56 L 92 73 C 92 75.209 90.209 77 88 77 C 85.791 77 84 75.209 84 73 Z"
 
     static let eyeLeft = CGPoint(x: 46.5, y: 65)
     static let eyeRight = CGPoint(x: 73.5, y: 65)
@@ -182,7 +182,7 @@ enum MubiExpression: Equatable {
 
     var isSmiling: Bool {
         switch self {
-        case .done, .happy, .hello, .move, .landed: return true
+        case .done, .happy, .hello, .move, .landed, .water, .wink: return true
         default: return false
         }
     }
@@ -238,7 +238,7 @@ func kindWord(_ kind: String) -> String {
 @MainActor
 final class CompanionPresentation: ObservableObject {
     @Published var expression: MubiExpression = .waiting
-    /// The caption bubble shows only around recent interaction (~2.2 s) or
+    /// The caption bubble shows only around recent interaction (~4 s) or
     /// for an explicit hello (onboarding hand-off), then quiet waiting.
     @Published var chat = false
     @Published var invitation: CompanionInvitation?
@@ -246,6 +246,7 @@ final class CompanionPresentation: ObservableObject {
     /// or remotely via the tray's 逐项确认.
     @Published var partialExpanded = false
     @Published var dragTilt: CGFloat = 0
+    @Published var keyboardFocusVisible = false
     /// Body height in logical units (the shipped M size, 78).
     let bodySize: CGFloat = 78
 }
@@ -272,9 +273,11 @@ struct MubiCharacterView: View {
     @Environment(\.accessibilityReduceMotion) var systemReduceMotion
     @Environment(\.colorScheme) var scheme
     @State var hop = false
+    @State var animationGeneration = 0
     @State var blinking = false
     @State var landedSquish = false
     @State var nod = false
+    @FocusState var petFocused: Bool
 
     private var dark: Bool { scheme == .dark }
     private var scale: CGFloat { presentation.bodySize / MubiArt.bodyHeight }
@@ -293,6 +296,8 @@ struct MubiCharacterView: View {
         }
         .onChange(of: expression) { newValue in playExpressionAnimation(newValue) }
         .onAppear { playExpressionAnimation(expression) }
+        .onChange(of: systemReduceMotion) { _ in playExpressionAnimation(expression) }
+        .onDisappear { animationGeneration &+= 1; hop = false; landedSquish = false; nod = false }
     }
 
     /// The pet surface: Tab-focusable, Enter/Space = pat, arrows move the
@@ -305,6 +310,16 @@ struct MubiCharacterView: View {
         }
         .buttonStyle(.plain)
         .focusable()
+        .focused($petFocused)
+        .focusEffectDisabled()
+        .overlay {
+            if petFocused && presentation.keyboardFocusVisible {
+                RoundedRectangle(cornerRadius: 22)
+                    .strokeBorder(MubiArt.focusTint, style: StrokeStyle(lineWidth: 2, dash: [4, 3]))
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .onMoveCommand { direction in
             let mapped: MoveCommandDirection
             switch direction {
@@ -397,15 +412,16 @@ struct MubiCharacterView: View {
             default:
                 openEye(at: MubiArt.eyeLeft)
                 openEye(at: MubiArt.eyeRight)
-                // Small resting mouth.
-                MubiShape(d: MubiArt.mouthSmall)
-                    .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+
             }
             blushMarks
             if expression.isSmiling {
                 MubiShape(d: MubiArt.mouthSmile)
                     .stroke(MubiArt.ink,
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+            } else if expression != .held {
+                MubiShape(d: MubiArt.mouthSmall)
+                    .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
             }
         }
         .offset(x: expression == .peek ? 3 * scale : 0,
@@ -431,16 +447,16 @@ struct MubiCharacterView: View {
     private var smilingEyes: some View {
         Group {
             Path { path in
-                path.move(to: CGPoint(x: 42, y: 66))
-                path.addQuadCurve(to: CGPoint(x: 52, y: 66),
-                                  control: CGPoint(x: 47, y: 58))
+                path.move(to: CGPoint(x: 42 * scale, y: 66 * scale))
+                path.addQuadCurve(to: CGPoint(x: 52 * scale, y: 66 * scale),
+                                  control: CGPoint(x: 47 * scale, y: 58 * scale))
             }
             .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             .frame(width: artSize.width, height: artSize.height)
             Path { path in
-                path.move(to: CGPoint(x: 69, y: 66))
-                path.addQuadCurve(to: CGPoint(x: 79, y: 66),
-                                  control: CGPoint(x: 74, y: 58))
+                path.move(to: CGPoint(x: 69 * scale, y: 66 * scale))
+                path.addQuadCurve(to: CGPoint(x: 79 * scale, y: 66 * scale),
+                                  control: CGPoint(x: 74 * scale, y: 58 * scale))
             }
             .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             .frame(width: artSize.width, height: artSize.height)
@@ -518,6 +534,9 @@ struct MubiCharacterView: View {
         Text(L10n.t(expression.captionKey))
             .font(.system(size: 13, weight: .medium))
             .multilineTextAlignment(.center)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 196)
             .foregroundColor(dark ? MubiArt.captionInkDark : MubiArt.captionInkLight)
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
@@ -531,12 +550,15 @@ struct MubiCharacterView: View {
                     .rotationEffect(.degrees(45))
                     .offset(y: 4)
             }
+            .shadow(color: Color.black.opacity(dark ? 0.24 : 0.10), radius: 5, y: 2)
             .padding(.bottom, 6)
     }
 
     /// 360 ms single-shot feedback per the contract; never a loop. Reduce
     /// Motion keeps the static expression (no hop/squish).
     private func playExpressionAnimation(_ value: MubiExpression) {
+        animationGeneration &+= 1
+        let generation = animationGeneration
         hop = false
         landedSquish = false
         nod = false
@@ -546,16 +568,19 @@ struct MubiCharacterView: View {
         case .done:
             withAnimation(.easeOut(duration: 0.36)) { hop = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.2)) { hop = false }
             }
         case .landed:
             withAnimation(.easeOut(duration: 0.18)) { landedSquish = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.2)) { landedSquish = false }
             }
         case .later:
             withAnimation(.easeInOut(duration: 0.36)) { nod = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.2)) { nod = false }
             }
         default:
@@ -574,6 +599,7 @@ struct CompanionInvitationCard: View {
     var onLater: (() -> Void)?
     var onHideThis: (() -> Void)?
     var onConfirmPartial: (([String]) -> Void)?
+    var onLayoutChanged: (() -> Void)?
     // Internal wrappers — see the note on MubiCharacterView.
     @Environment(\.colorScheme) var scheme
     @State var selected: Set<String> = []
@@ -686,6 +712,7 @@ struct CompanionInvitationCard: View {
                     Button {
                         selected = Set(invitation.kinds)
                         presentation.partialExpanded = true
+                        onLayoutChanged?()
                     } label: {
                         HStack(spacing: 4) {
                             Text(L10n.t("invite.partial"))
@@ -720,6 +747,7 @@ struct CompanionInvitationCard: View {
 struct CompanionMenuButton: View {
     var onOpen: (NSRect) -> Void
     @Environment(\.colorScheme) private var scheme
+    @State private var hovered = false
 
     private var dark: Bool { scheme == .dark }
 
@@ -735,8 +763,8 @@ struct CompanionMenuButton: View {
                     .frame(width: 36, height: 28)
                     .background(
                         Capsule()
-                            .fill(dark ? Color(hex: "#282622").opacity(0.65)
-                                       : Color(hex: "#F8F7F3").opacity(0.65)))
+                            .fill(dark ? Color(hex: "#282622").opacity(hovered ? 1 : 0.90)
+                                       : Color(hex: "#F8F7F3").opacity(hovered ? 1 : 0.94)))
                     .overlay(Capsule()
                         .strokeBorder(dark ? Color.white.opacity(0.12)
                                            : Color.black.opacity(0.10),
@@ -744,6 +772,7 @@ struct CompanionMenuButton: View {
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .onHover { hovered = $0 }
             .focusable()
             .accessibilityLabel(L10n.t("pet.menuOpen"))
             .help(L10n.t("pet.menuOpen"))
@@ -786,6 +815,7 @@ final class CompanionController: NSObject {
     // contract: the invitation waits attached to the pet. No roaming timer.
     private let bodySize: CGFloat = 78
     private var suspended = false
+    private var menuTracking = false
     // Issue #104 + owner decision 2026-11-10: a directly placed home
     // position (per-mille of the usable work area; -1 = the default
     // bottom-right corner), written whenever the user drags Mubi.
@@ -805,7 +835,7 @@ final class CompanionController: NSObject {
     var onConfirmPartial: (([String]) -> Void)?
     /// The pet's ••• button with its screen rect — the host pops the same
     /// menu as the tray at that anchor.
-    var onMenuButton: ((NSRect) -> Void)?
+    var onMenuButton: ((NSRect, NSRect) -> Void)?
     /// Move-command rect → the host clamps/persists; returns the applied dx/dy.
     var onMoveCommand: ((NSRect, NSScreen?) -> Void)?
 
@@ -877,6 +907,7 @@ final class CompanionController: NSObject {
     func revealPartial() {
         if presentation.invitation != nil, !suspended {
             presentation.partialExpanded = true
+            refreshVisibleLayout()
         }
     }
 
@@ -887,18 +918,23 @@ final class CompanionController: NSObject {
         ensurePresented()
     }
 
-    /// A short mood around interaction: caption + expression for ~2.2 s,
+    /// A short mood around interaction: caption + expression for ~4 s,
     /// then back to the base state. Patting rotates happy → wink → peek.
     func react(_ expression: MubiExpression, speak: Bool = true) {
         presentation.expression = expression
         presentation.chat = speak
         moodResetTask?.cancel()
+        // Give localized captions enough time to read; silent reactions stay short.
+        let duration: UInt64 = speak ? 4_000_000_000 : 600_000_000
         moodResetTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 2_200_000_000)
+            try? await Task.sleep(nanoseconds: duration)
             guard let self, !Task.isCancelled else { return }
+            self.moodResetTask = nil
             self.presentation.chat = false
             self.settleBaseExpression()
+            self.refreshVisibleLayout()
         }
+        refreshVisibleLayout()
     }
 
     /// Pat responses rotate (prototype: happy → wink → peek).
@@ -926,7 +962,7 @@ final class CompanionController: NSObject {
         }
         if dragging { return }
         if presentation.chat && presentation.expression != .waiting {
-            // Keep the recent-interaction mood visible for its 2.2 s.
+            // Keep the recent-interaction mood visible for its display interval.
             return
         }
         presentation.chat = false
@@ -945,6 +981,14 @@ final class CompanionController: NSObject {
 
     // MARK: surface management
 
+    private func refreshVisibleLayout() {
+        // SwiftUI must process the published state before measuring the hosting view.
+        Task { @MainActor [weak self] in
+            guard let self, self.panel?.isVisible == true else { return }
+            self.relayout()
+        }
+    }
+
     private func ensurePresented() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
@@ -957,7 +1001,8 @@ final class CompanionController: NSObject {
                 onLater: { [weak self] in self?.onLater?() },
                 onHideThis: { [weak self] in self?.onHideThis?() },
                 onConfirmPartial: { [weak self] kinds in
-                    self?.onConfirmPartial?(kinds) })
+                    self?.onConfirmPartial?(kinds) },
+                onLayoutChanged: { [weak self] in self?.refreshVisibleLayout() })
             let root = VStack(spacing: 8) {
                 invitation
                 character
@@ -977,20 +1022,32 @@ final class CompanionController: NSObject {
             // hosting view reports a zero fittingSize and the panel
             // collapses to 0x0 (verified 2026-11-17).
             host.layoutSubtreeIfNeeded()
-            let size = host.fittingSize
-            panel.setContentSize(size)
             relayout()
         }
         // NSPanel never activates the app; outside the pointer-proximity
         // flip the whole window ignores mouse events (#54 fallback).
-        panel.orderFrontRegardless()
+        if !menuTracking { panel.orderFrontRegardless() }
         startProximityMonitor()
     }
 
     private var menuButton: some View {
         CompanionMenuButton { [weak self] windowRect in
-            guard let self, let panel = self.panel else { return }
-            self.onMenuButton?(panel.convertToScreen(windowRect))
+            guard let self, let panel = self.panel, let content = panel.contentView else { return }
+            // SwiftUI global coordinates are top-down; AppKit window coordinates are bottom-up.
+            let anchor = NSRect(x: windowRect.minX,
+                                y: content.bounds.height - windowRect.maxY,
+                                width: windowRect.width, height: windowRect.height)
+            // The screen-saver-level companion would otherwise cover the native menu.
+            guard !self.menuTracking else { return }
+            self.menuTracking = true
+            let previousLevel = panel.level
+            panel.level = .normal
+            defer {
+                self.menuTracking = false
+                panel.level = previousLevel
+                self.refreshVisibleLayout()
+            }
+            self.onMenuButton?(panel.convertToScreen(anchor), panel.frame)
         }
     }
 
@@ -1024,32 +1081,40 @@ final class CompanionController: NSObject {
     }
 
     private func relayout() {
+        // Never re-dock the panel underneath a captured pointer or native menu.
+        guard !dragging, !menuTracking else { return }
         guard let panel, let contentView = panel.contentView,
               let screen = panel.screen ?? NSScreen.main ?? NSScreen.screens.first
         else { return }
+        contentView.layoutSubtreeIfNeeded()
         let size = contentView.fittingSize
+        guard size.width.isFinite, size.height.isFinite,
+              size.width > 0, size.height > 0 else { return }
         panel.setContentSize(size)
         let safe = screen.visibleFrame
-        let clearance: CGFloat = 16
+        // Reduce the margin on a small work area; never compute a
+        // negative travel range or place an oversized panel off the top/left.
+        let clearanceX = min(16, max(0, (safe.width - size.width) / 2))
+        let clearanceY = min(16, max(0, (safe.height - size.height) / 2))
+        let travelW = max(0, safe.width - size.width - 2 * clearanceX)
+        let travelH = max(0, safe.height - size.height - 2 * clearanceY)
         let x: CGFloat
         let y: CGFloat
         if freeX >= 0 && freeY >= 0 {
             // Normalized placement keeps the character fully on-screen after
             // display/DPI changes: the travel range excludes its own size.
-            let travelW = max(0, safe.width - size.width - 2 * clearance)
-            let travelH = max(0, safe.height - size.height - 2 * clearance)
+
             // Stored coordinates are fractions from the TOP-LEFT of the
             // usable work area so a synced profile means the same place on
             // Windows/Linux; AppKit's origin is bottom-left.
-            x = safe.minX + clearance + travelW * CGFloat(freeX) / 1000
-            y = safe.maxY - size.height - clearance
-                - travelH * CGFloat(freeY) / 1000
+            x = safe.minX + clearanceX + travelW * CGFloat(min(freeX, 1000)) / 1000
+            y = safe.minY + clearanceY + travelH * (1 - CGFloat(min(freeY, 1000)) / 1000)
             panel.setFrameOrigin(NSPoint(x: x, y: y))
             return
         }
         // Default corner: bottom-right.
-        x = safe.maxX - size.width - clearance
-        y = safe.minY + clearance
+        x = safe.minX + clearanceX + travelW
+        y = safe.minY + clearanceY
         panel.setFrameOrigin(NSPoint(x: x, y: y))
     }
 
@@ -1060,9 +1125,9 @@ final class CompanionController: NSObject {
         let safe = screen.visibleFrame
         var frame = panel.frame
         frame.origin.x = min(max(safe.minX, frame.origin.x),
-                             safe.maxX - frame.width)
+                             max(safe.minX, safe.maxX - frame.width))
         frame.origin.y = min(max(safe.minY, frame.origin.y),
-                             safe.maxY - frame.height)
+                             max(safe.minY, safe.maxY - frame.height))
         panel.setFrameOrigin(frame.origin)
     }
 
@@ -1076,7 +1141,7 @@ final class CompanionController: NSObject {
         proximityTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let panel = self.panel else { return }
-                let hittable = NSPointInRect(NSEvent.mouseLocation, panel.frame)
+                let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
                 if panel.ignoresMouseEvents != !hittable {
                     panel.ignoresMouseEvents = !hittable
                 }
@@ -1098,6 +1163,7 @@ final class CompanionController: NSObject {
             guard let self, let panel = self.panel, panel.isKeyWindow else {
                 return event
             }
+            self.presentation.keyboardFocusVisible = true
             // Escape never completes anything; it only releases a drag.
             if event.keyCode == 53, self.dragging {
                 self.endDrag(commit: false)
@@ -1132,6 +1198,7 @@ final class CompanionController: NSObject {
         }
         switch event.type {
         case .leftMouseDown:
+            presentation.keyboardFocusVisible = false
             dragStart = NSEvent.mouseLocation
             dragOrigin = panel.frame.origin
             dragging = false
@@ -1146,6 +1213,7 @@ final class CompanionController: NSObject {
                 // Two-dimensional 8 px threshold (prototype Math.hypot > 8).
                 guard hypot(dx, dy) > 8 else { return event }
                 dragging = true
+                presentation.keyboardFocusVisible = false
                 installGlobalDragMonitors()
                 presentation.expression = .held
                 presentation.chat = true
@@ -1188,7 +1256,9 @@ final class CompanionController: NSObject {
     }
 
     private func endDrag(commit: Bool) {
+        let originalPosition = dragOrigin
         dragging = false
+        placementSaveTask?.cancel()
         removeGlobalDragMonitors()
         presentation.dragTilt = 0
         lastDragEndAt = Date()
@@ -1198,17 +1268,23 @@ final class CompanionController: NSObject {
             clampIntoWorkArea()
             savePlacement()
             react(.landed)
+            refreshVisibleLayout()
         } else {
-            // Cancelled drags never submit a health response; restore pose.
+            // Restore the pre-drag position without saving the cancelled move.
+            // Clamp only if the display geometry changed during the gesture.
+            if let originalPosition, let panel {
+                panel.setFrameOrigin(originalPosition)
+                clampIntoWorkArea()
+            }
             presentation.chat = false
             settleBaseExpression()
-            if let panel { relayout() }
+            if panel != nil { refreshVisibleLayout() }
         }
     }
 
     /// Arrow keys on the focused pet: move by 8 pt within the work area.
     @objc private func moveCommandArrived(_ note: Notification) {
-        guard let panel, panel.isVisible,
+        guard !dragging, dragStart == nil, let panel, panel.isVisible,
               let direction = note.object as? MoveCommandDirection else { return }
         var frame = panel.frame
         switch direction {
@@ -1228,12 +1304,19 @@ final class CompanionController: NSObject {
         guard let panel, let screen = panel.screen ?? NSScreen.main else { return }
         let safe = screen.visibleFrame
         let size = panel.frame.size
-        let clearance: CGFloat = 16
-        let travelW = max(1, safe.width - size.width - 2 * clearance)
-        let travelH = max(1, safe.height - size.height - 2 * clearance)
-        let fractionX = (panel.frame.minX - safe.minX - clearance) / travelW
-        let fractionY = (safe.maxY - size.height - clearance
-                         - panel.frame.minY) / travelH
+        // Invert the same adaptive margins used by relayout(). Preserve
+        // the saved fraction on an axis with no available travel, so a
+        // temporary small display does not destroy the user's home.
+        let clearanceX = min(16, max(0, (safe.width - size.width) / 2))
+        let clearanceY = min(16, max(0, (safe.height - size.height) / 2))
+        let travelW = max(0, safe.width - size.width - 2 * clearanceX)
+        let travelH = max(0, safe.height - size.height - 2 * clearanceY)
+        let fractionX = travelW > 0
+            ? (panel.frame.minX - safe.minX - clearanceX) / travelW
+            : CGFloat(freeX >= 0 ? min(freeX, 1000) : 1000) / 1000
+        let fractionY = travelH > 0
+            ? 1 - (panel.frame.minY - safe.minY - clearanceY) / travelH
+            : CGFloat(freeY >= 0 ? min(freeY, 1000) : 1000) / 1000
         let nx = Int64((min(1, max(0, fractionX)) * 1000).rounded())
         let ny = Int64((min(1, max(0, fractionY)) * 1000).rounded())
         guard nx != freeX || ny != freeY else { return }
@@ -1259,7 +1342,7 @@ extension CompanionController: NSWindowDelegate {
     /// (relayout, reset) happen with no mouse buttons held — they must never
     /// be saved as a new home.
     func windowDidMove(_ notification: Notification) {
-        guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        guard !dragging, !menuTracking, NSEvent.pressedMouseButtons & 1 != 0 else { return }
         placementSaveTask?.cancel()
         placementSaveTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)

@@ -6,27 +6,14 @@
 #   scripts/gen-app-icons.sh
 #
 # Outputs: assets/movebit.icns, assets/icon.ico
-# Requires: jq, rsvg-convert, iconutil (macOS), python3 (stdlib only — the
-# ICO container is assembled by hand, no Pillow).
+# Requires: jq, rsvg-convert, iconutil (macOS), node (for exact ICNS-to-ICO conversion).
 #
-# Two tile geometries share one SVG body (see emit_icon_svg):
-#   - macOS keeps the Apple grid: 824pt squircle on a 1024 canvas (100px
-#     margins, ~184 corner radius). macOS composites the canvas as-is, so
-#     the margins are part of the platform shape.
-#   - Windows uses a dense tile: the host composites the raw frame
-#     with no system mask or backdrop, so Apple-grid margins only shrink
-#     the glyph on the taskbar/desktop. The squircle fills ~95% instead.
-#
-# Every paint after the base squircle is hard-clipped to the tile. Without
-# the clip the sheen highlight bled a faint white haze past the tile edge
-# (visible in the Dock against any colored background), and at small sizes
-# the blur filter speckled near-zero-alpha garbage into the transparent
-# margins — Windows taskbar/tray composites that as dirty specks.
+# One visual master: render macOS ICNS, then copy its PNG frames into ICO.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE}[0]")/.." && pwd)"
 TOKENS="$ROOT/assets/mubi/tokens.json"
-OUT="$ROOT/Assets"
+OUT="$ROOT/assets"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -117,11 +104,6 @@ SVG
 # macOS grid: 824 content on a 1024 canvas, ~184 corner radius, character
 # at 4.6x translate(236 121).
 emit_icon_svg "$TMP/icon-macos.svg" 100 824 184 4.6 236 121 150 560 420
-# Dense grid: 976 content (95%), corner radius scaled 184 * 976/824 = 218,
-# character at 4.6 * 976/824 = 5.45 translate(24 + 161  24 + 25) — offsets
-# scaled from the macOS tile's (136, 21).
-emit_icon_svg "$TMP/icon-dense.svg" 24 976 218 5.45 185 49 83 664 498
-
 # ---- icns (macOS, Apple grid) ----
 mkdir -p "$TMP/icon.iconset"
 for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x" \
@@ -132,30 +114,8 @@ for spec in "16 icon_16x16" "32 icon_16x16@2x" "32 icon_32x32" "64 icon_32x32@2x
 done
 iconutil -c icns "$TMP/icon.iconset" -o "$OUT/movebit.icns"
 
-# ---- ico (Windows: app + tray resource, dense tile) ----
-python3 - "$TMP/icon-dense.svg" "$OUT/icon.ico" <<'PY'
-import sys, subprocess, tempfile, os, struct
-svg, out = sys.argv[1], sys.argv[2]
-tmp = tempfile.mkdtemp()
-sizes = [256, 128, 64, 48, 32, 16]
-frames = []
-for s in sizes:
-    p = os.path.join(tmp, "%d.png" % s)
-    subprocess.run(["rsvg-convert", "-w", str(s), "-h", str(s), svg, "-o", p], check=True)
-    frames.append((s, open(p, "rb").read()))
-# ICO container with PNG-compressed entries (valid at every size on Vista+):
-# 6-byte header, 16-byte directory per frame, then the raw PNG payloads.
-header = struct.pack("<HHH", 0, 1, len(frames))
-dir_size = 6 + 16 * len(frames)
-directory = b""
-payload = b""
-for s, blob in frames:
-    directory += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32,
-                             len(blob), dir_size + len(payload))
-    payload += blob
-with open(out, "wb") as f:
-    f.write(header + directory + payload)
-PY
+# Windows reuses the exact PNG representations embedded in macOS ICNS.
+node "$ROOT/scripts/gen-windows-icon.mjs"
 
 echo "app icons regenerated:"
 ls -la "$OUT/movebit.icns" "$OUT/icon.ico"

@@ -1,14 +1,12 @@
+# Native Windows/MSBuild outputs and local IDE settings
 bin/
 obj/
-publish/
 *.user
 *.suo
 .vs/
+*.binlog
 .vscode/
 .idea/
-*.DotSettings.user
-TestResults/
-*.binlog
 
 # rivet build artifacts
 .rivet/

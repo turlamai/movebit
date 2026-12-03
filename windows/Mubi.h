@@ -40,7 +40,12 @@ inline bool acceptance_mode() {
     char buffer[16] = {};
     size_t size = 0;
     getenv_s(&size, buffer, sizeof(buffer), "MOVEBIT_ACCEPTANCE");
-    return size > 0 && buffer[0] == '1';
+    if (size == 0 || buffer[0] != '1') return false;
+    // Opt in only on an interactive test desktop; preserve headless CI.
+    char visual[16] = {};
+    size_t visual_size = 0;
+    getenv_s(&visual_size, visual, sizeof(visual), "MOVEBIT_VISUAL_ACCEPTANCE");
+    return visual_size == 0 || visual[0] != '1';
   }();
   return value;
 }
@@ -248,8 +253,8 @@ struct MubiCompanion {
     free_x = freeX;
     free_y = freeY;
     if (hwnd != nullptr) {
-      // Reset a stale due state and its label width before redocking.
-      Show(quiet ? MubiState::Focus : MubiState::Idle, L"");
+      // Config updates must not dismiss a pending invitation or reaction.
+      Render(anim_state, current_message);
     }
   }
 
@@ -277,14 +282,17 @@ struct MubiCompanion {
     mubi_trace("show:enter");
     try {
       StopVisit();
+      StopPlay();
+      if (pat_timer) pat_timer.Stop();
+      pat_expression = 0;
       EnsureWindow();
       mubi_trace("show:ensure-ok");
       attending = IsDueState(state);
       anim_state = state;
       current_message = message;
+      StartGesture(state);
       Render(state, message);
       mubi_trace("show:render-ok");
-      StartGesture(state);
       StartVisit(state);
       StartLabelTimer(message, state);
       // The pettable/draggable proximity flip runs whenever Mubi is on
@@ -317,13 +325,7 @@ struct MubiCompanion {
     if (quiet) return;
     Show(MubiState::Ack, L"");
     // The glint plays, then Mubi walks home (the invitation is settled).
-    if (label_timer) label_timer.Stop();
-    if (!label_timer) {
-      label_timer = make_timer(std::chrono::milliseconds(700), false,
-                               [this] { ShowIdle(); });
-    }
-    label_timer.Interval(std::chrono::milliseconds(700));
-    label_timer.Start();
+    ScheduleLabelReturn(std::chrono::milliseconds(700));
   }
 
   void Dismiss() {
@@ -336,11 +338,18 @@ struct MubiCompanion {
       ::DestroyWindow(hwnd);
       hwnd = nullptr;
     }
+    if (pat_timer) pat_timer.Stop();
+    pat_expression = 0;
     if (anim_timer) anim_timer.Stop();
     if (label_timer) label_timer.Stop();
     if (act_timer) act_timer.Stop();
     if (play_timer) play_timer.Stop();
     if (proximity_timer) proximity_timer.Stop();
+    alpha_size = SIZE{0, 0};
+    rendered_menu_rect = RECT{};
+    menu_hover = false;
+    std::vector<BYTE>().swap(alpha_cache);
+    std::vector<BYTE>().swap(next_alpha);
   }
 
   // Public surface for the host menu (hwnd/Render stay private): the
@@ -360,40 +369,100 @@ struct MubiCompanion {
 
  private:
   std::wstring current_message;
+  std::wstring ReactionCaption() const {
+    char const* key = pat_expression == 1 ? "pet.caption.happy" :
+                      pat_expression == 2 ? "pet.caption.wink" :
+                      pat_expression == 3 ? "pet.caption.peek" : nullptr;
+    return key ? std::wstring(winrt::to_hstring(l10n::t(key))) : current_message;
+  }
+  unsigned pat_count = 0;
+  int pat_expression = 0;
+  Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
+  bool menu_hover = false;
+  bool menu_tracking = false;
+  RECT rendered_menu_rect{};
+
+  // Explicit client input: controls must never be treated as title bars.
+  bool press_active = false;
+  bool press_pet = false;
+  POINT press_screen{};
+  POINT press_origin{};
+  POINT press_local{};
+  RECT rendered_pet_rect{};
 
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
                                               LPARAM l) {
     auto* self = reinterpret_cast<MubiCompanion*>(
         ::GetWindowLongPtrW(h, GWLP_USERDATA));
-    if (self != nullptr && self->pointer_hot) {
-      if (msg == WM_NCHITTEST) {
-        // Opaque Mubi pixels are the drag handle; the rest of the surface
-        // answers nothing (only pet/tag/tray settle an invitation).
-        POINT pt{static_cast<LONG>(static_cast<short>(l & 0xFFFF)),
-                 static_cast<LONG>(static_cast<short>((l >> 16) & 0xFFFF))};
-        ::ScreenToClient(h, &pt);
-        return self->PixelOpaque(pt.x, pt.y) ? HTCAPTION : HTCLIENT;
-      }
-      if (msg == WM_ENTERSIZEMOVE) {
-        // A drag cancels the in-flight walk and pins the window position:
-        // animation repaints must not re-home it mid-move (the old "Mubi
-        // snaps back while dragging" defect).
+    if (!self) return ::DefWindowProcW(h, msg, w, l);
+    POINT local{static_cast<LONG>(static_cast<short>(l & 0xFFFF)),
+                static_cast<LONG>(static_cast<short>((l >> 16) & 0xFFFF))};
+    if (msg == WM_NCHITTEST) {
+      ::ScreenToClient(h, &local);
+      return self->PixelOpaque(local.x, local.y) ? HTCLIENT : HTTRANSPARENT;
+    }
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    // The layered companion is never a movable/resizable native frame.
+    // Only the explicit client capture below may move it.
+    if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE ||
+                                 (w & 0xFFF0) == SC_SIZE)) return 0;
+    if (msg == WM_LBUTTONDOWN && self->PixelOpaque(local.x, local.y)) {
+      self->press_active = true;
+      self->press_local = local;
+      self->press_pet = ::PtInRect(&self->rendered_pet_rect, local) != FALSE;
+      ::GetCursorPos(&self->press_screen);
+      RECT frame{};
+      ::GetWindowRect(h, &frame);
+      self->press_origin = POINT{frame.left, frame.top};
+      ::SetCapture(h);
+      return 0;
+    }
+    if (msg == WM_MOUSEMOVE && self->press_active && self->press_pet) {
+      POINT cursor{};
+      ::GetCursorPos(&cursor);
+      LONG dx = cursor.x - self->press_screen.x;
+      LONG dy = cursor.y - self->press_screen.y;
+      LONG threshold = std::max<LONG>(4, ::MulDiv(8, ::GetDpiForWindow(h), 96));
+      if (!self->dragging && (std::abs(dx) >= threshold || std::abs(dy) >= threshold)) {
         self->dragging = true;
         self->StopVisit();
-      } else if (msg == WM_EXITSIZEMOVE) {
-        self->dragging = false;
+      }
+      if (self->dragging) {
+        ::SetWindowPos(h, nullptr, self->press_origin.x + dx,
+                       self->press_origin.y + dy, 0, 0,
+                       SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+      }
+      return 0;
+    }
+    if (msg == WM_LBUTTONUP && self->press_active) {
+      bool was_dragging = self->dragging;
+      self->press_active = false;
+      self->dragging = false;
+      if (::GetCapture() == h) ::ReleaseCapture();
+      if (was_dragging) {
         self->SavePlacement();
         self->Render(self->anim_state, self->current_message);
-        return 0;
+      } else {
+        LONG const tolerance = std::max<LONG>(4, ::MulDiv(8, ::GetDpiForWindow(h), 96));
+        if (std::abs(local.x - self->press_local.x) < tolerance &&
+            std::abs(local.y - self->press_local.y) < tolerance &&
+            self->PixelOpaque(local.x, local.y)) {
+          self->HandleCueClick(self->press_local.x, self->press_local.y);
+        }
+        self->Render(self->anim_state, self->current_message);
       }
+      return 0;
     }
-    if (self != nullptr && self->attending && msg == WM_LBUTTONDOWN) {
-      // Client == window (WS_POPUP): the click lands where the layered
-      // content paints. Character = pet/Done, Later tag = snooze.
-      LONG const x = static_cast<LONG>(static_cast<short>(l & 0xFFFF));
-      LONG const y = static_cast<LONG>(static_cast<short>(
-          (l >> 16) & 0xFFFF));
-      self->HandleCueClick(x, y);
+    if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
+      // ReleaseCapture also sends WM_CAPTURECHANGED synchronously. Avoid
+      // repainting twice or ending a gesture which has already completed.
+      if (!self->press_active && !self->dragging) return 0;
+      bool was_dragging = self->dragging;
+      self->press_active = false;
+      self->dragging = false;
+      if (msg == WM_CANCELMODE && ::GetCapture() == h) ::ReleaseCapture();
+      if (was_dragging) self->SavePlacement();
+      self->Render(self->anim_state, self->current_message);
       return 0;
     }
     return ::DefWindowProcW(h, msg, w, l);
@@ -412,19 +481,21 @@ struct MubiCompanion {
     }
     pointer_hot = hittable;
     ::SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex);
-    ::SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0,
-                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
-                       SWP_FRAMECHANGED);
+    ::SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                   SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
   }
 
   // Alpha plane of the last rendered frame (straight alpha, surface-sized);
   // the per-pixel hit test reads it without touching GDI+.
   std::vector<BYTE> alpha_cache;
+  // Reusable staging plane; swap only after a successful compositor update.
+  std::vector<BYTE> next_alpha;
   SIZE alpha_size{0, 0};
 
   bool PixelOpaque(LONG x, LONG y) const {
     if (x < 0 || y < 0 || x >= alpha_size.cx || y >= alpha_size.cy) return false;
-    return alpha_cache[static_cast<size_t>(y) * alpha_size.cx + x] > 16;
+    size_t const index = static_cast<size_t>(y) * alpha_size.cx + x;
+    return index < alpha_cache.size() && alpha_cache[index] > 16;
   }
 
   void SavePlacement() {
@@ -491,6 +562,8 @@ struct MubiCompanion {
     std::vector<RECT> bubble_checks;   // per-kind checkboxes (expanded only)
   };
 
+  CueCardLayout rendered_layout{};
+
   CueCardLayout ComputeLayout() const {
     UINT dpi = 96;
     if (hwnd != nullptr) dpi = ::GetDpiForWindow(hwnd);
@@ -502,6 +575,7 @@ struct MubiCompanion {
     float const grid_h = static_cast<float>(140.0 * s * dp);
     float const menu_w = 36.0f * static_cast<float>(dp);
     float const menu_h = 28.0f * static_cast<float>(dp);
+    auto const caption = ReactionCaption();
     if (attending && !bubble_title.empty()) {
       // The invitation attached to the pet (2026-11-15 contract): a 248 dp
       // card above the character — heading + ×, 做到了/稍后, the 只做了一
@@ -552,7 +626,17 @@ struct MubiCompanion {
           y += note_bounds.Height + row_gap;        // note line
           body_h = y + pad;
         }
-        float const grid_total_h = grid_h + menu_h + 8.0f * static_cast<float>(dp);
+        float caption_h = 0;
+        if (!caption.empty()) {
+          Gdiplus::FontFamily caption_family(IsCjkText(caption) ? L"Microsoft YaHei UI" : L"Segoe UI");
+          Gdiplus::Font caption_font(&caption_family, 14.0f * static_cast<float>(dp), Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
+          Gdiplus::RectF bounds(0, 0, 0, 0);
+          graphics.MeasureString(caption.c_str(), -1, &caption_font,
+              Gdiplus::RectF(0, 0, 208.0f * static_cast<float>(dp), 4096.0f * static_cast<float>(dp)), &fmt, &bounds);
+          caption_h = std::max(std::ceil(bounds.Height), caption_font.GetHeight(&graphics)) + 24.0f * static_cast<float>(dp);
+        }
+        float const caption_space = caption_h > 0 ? caption_h + 6.0f * static_cast<float>(dp) : 0;
+        float const grid_total_h = grid_h + menu_h + caption_space + 8.0f * static_cast<float>(dp);
         float const surface_w = std::max(grid_w, card_w) + 2 * margin;
         float const surface_h = body_h + 8.0f * static_cast<float>(dp)
                                 + grid_total_h + 2 * margin;
@@ -606,7 +690,12 @@ struct MubiCompanion {
               static_cast<LONG>(confirm_y + btn_h * 0.9f)};
         }
         // Pet + menu button below the card.
-        float const card_bottom = margin + body_h;
+        float const card_bottom = margin + body_h + caption_space;
+        if (caption_h > 0) {
+          float const cap_top = margin + body_h + 8.0f * static_cast<float>(dp);
+          lay.capsule = RECT{static_cast<LONG>(cx - 120.0f * dp), static_cast<LONG>(cap_top),
+                             static_cast<LONG>(cx + 120.0f * dp), static_cast<LONG>(cap_top + caption_h)};
+        }
         lay.pet = RECT{static_cast<LONG>(cx - grid_w / 2),
                        static_cast<LONG>(card_bottom + 8.0f * dp),
                        static_cast<LONG>(cx + grid_w / 2),
@@ -619,7 +708,7 @@ struct MubiCompanion {
       ::ReleaseDC(nullptr, screen);
       return lay;
     }
-    if (current_message.empty()) {
+    if (caption.empty()) {
       // Bare character + the ••• button: the plain 120x140 design grid.
       lay.surface = SIZE{static_cast<int>(grid_w + 2 * margin),
                          static_cast<int>(grid_h + 2 * margin + menu_h
@@ -639,7 +728,7 @@ struct MubiCompanion {
     HDC screen = ::GetDC(nullptr);
     {
       Gdiplus::Graphics graphics(screen);
-      Gdiplus::FontFamily family(IsCjkText(current_message)
+      Gdiplus::FontFamily family(IsCjkText(caption)
                                      ? L"Microsoft YaHei UI"
                                      : L"Segoe UI");
       Gdiplus::Font font(&family, static_cast<float>(14 * dp),
@@ -647,17 +736,17 @@ struct MubiCompanion {
       Gdiplus::StringFormat fmt;
       fmt.SetAlignment(Gdiplus::StringAlignmentNear);
       fmt.SetLineAlignment(Gdiplus::StringAlignmentNear);
-      fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
+      fmt.SetTrimming(Gdiplus::StringTrimmingNone);
       float const text_max_w = 208.0f * static_cast<float>(dp);
-      float const text_cap_h = 3.0f * font.GetHeight(&graphics) + 1.0f;
+      // Measure the full localized caption, not a fixed three-line fragment.
+      float const text_cap_h = 4096.0f * static_cast<float>(dp);
       Gdiplus::RectF bounds(0, 0, 0, 0);
-      graphics.MeasureString(current_message.c_str(), -1, &font,
+      graphics.MeasureString(caption.c_str(), -1, &font,
                              Gdiplus::RectF(0, 0, text_max_w, text_cap_h),
                              &fmt, &bounds);
       float const gap = 6.0f * static_cast<float>(dp);
-      float const cap_w = std::max(200.0f * static_cast<float>(dp),
-                                   bounds.Width + 32.0f * static_cast<float>(dp));
-      float const cap_h = bounds.Height + 20.0f * static_cast<float>(dp);
+      float const cap_w = text_max_w + 32.0f * static_cast<float>(dp);
+      float const cap_h = std::max(std::ceil(bounds.Height), font.GetHeight(&graphics)) + 24.0f * static_cast<float>(dp);
 
       // Later pill: 11.5 dp semibold label with 12 dp side / 4 dp vertical
       // padding (the macOS laterPill paddings), shown while a cue waits.
@@ -681,11 +770,13 @@ struct MubiCompanion {
       }
 
       float const surface_w = std::max({grid_w, cap_w, later_w}) + 2 * margin;
-      float const y0 = margin;
+      // Keep the pet and menu together at the bottom, as on macOS.
+      // Captions grow upward rather than pushing the pet away from its home.
+      float const y0 = margin + cap_h + gap;
       float const y1 = y0 + grid_h;
-      float const y2 = y1 + gap;
+      float const y2 = margin;
       float const y3 = y2 + cap_h;
-      float const y4 = y3 + gap;
+      float const y4 = y1 + gap;
       float const cx = surface_w / 2.0f;
       lay.surface = SIZE{static_cast<int>(surface_w),
                          static_cast<int>(y4 + later_h + margin)};
@@ -786,7 +877,7 @@ struct MubiCompanion {
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
   // UpdateLayeredWindow (which also moves the window into place).
   void Render(MubiState state, std::wstring const& message) {
-    if (hwnd == nullptr) return;
+    if (hwnd == nullptr || press_active) return;
     using namespace mubi_detail;
 
     double const s = body_height / 108.0;
@@ -798,7 +889,9 @@ struct MubiCompanion {
     // size back), so the layout surface is copied.
     SIZE size = lay.surface;
 
+    if (size.cx <= 0 || size.cy <= 0) return;
     HDC screen = ::GetDC(nullptr);
+    if (!screen) return;
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = size.cx;
@@ -809,8 +902,27 @@ struct MubiCompanion {
     void* bits = nullptr;
     HBITMAP dib = ::CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits,
                                      nullptr, 0);
+    if (!dib || !bits) {
+      if (dib) ::DeleteObject(dib);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:dib-failed");
+      return;
+    }
     HDC mem = ::CreateCompatibleDC(screen);
+    if (!mem) {
+      ::DeleteObject(dib);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:dc-failed");
+      return;
+    }
     HGDIOBJ old = ::SelectObject(mem, dib);
+    if (!old || old == HGDI_ERROR) {
+      ::DeleteDC(mem);
+      ::DeleteObject(dib);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:select-failed");
+      return;
+    }
 
     {
       Gdiplus::Graphics graphics(mem);
@@ -847,8 +959,10 @@ struct MubiCompanion {
       // Stand stretches the body upward from the docked bottom edge.
       if (state == MubiState::Stand) {
         graphics.TranslateTransform(0, 124);
-        graphics.ScaleTransform(1.0f, static_cast<float>(1.0 + 0.06 *
-                                                          anim_progress));
+        // A single smooth stretch returns to the canonical silhouette.
+        // The settled/reduced-motion frame (progress=1) is unscaled.
+        double const stretch = std::sin(anim_progress * 3.14159265358979);
+        graphics.ScaleTransform(1.0f, static_cast<float>(1.0 + 0.06 * stretch));
         graphics.TranslateTransform(0, -124);
       }
 
@@ -932,22 +1046,43 @@ struct MubiCompanion {
         pen.SetEndCap(Gdiplus::LineCapRound);
         graphics.DrawPath(&pen, &arc);
       };
-      if (state == MubiState::Eyes || state == MubiState::Focus) {
-        closed_arc("M 43 65 C 45 67.6, 48 67.6, 50 65");
-        closed_arc("M 70 65 C 72 67.6, 75 67.6, 77 65");
+      bool const resting = state == MubiState::Eyes || state == MubiState::Focus;
+      bool const smiling = state == MubiState::Ack || state == MubiState::Water ||
+                           state == MubiState::Stand;
+      if (pat_expression == 1) {
+        closed_arc("M 42 66 C 45 60, 49 60, 52 66");
+        closed_arc("M 69 66 C 72 60, 76 60, 79 66");
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+      } else if (pat_expression == 2) {
+        closed_arc("M 43 65 C 45 68, 48 68, 50 65");
+        eye(73.5, 65);
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+      } else if (pat_expression == 3) {
+        eye(49.5, 64);
+        eye(76.5, 64);
+        closed_arc("M 59 77 C 61 78.4, 63 78.4, 65 77");
+      } else if (resting) {
+        closed_arc("M 43 65 C 45 68, 48 68, 50 65");
+        closed_arc("M 70 65 C 72 68, 75 68, 77 65");
+        // A tiny relaxed mouth keeps the resting face expressive.
+        closed_arc("M 57 77 C 59 79, 61 79, 63 77");
+      } else if (smiling) {
+        closed_arc("M 42 66 C 45 60, 49 60, 52 66");
+        closed_arc("M 69 66 C 72 60, 76 60, 79 66");
+        if (state == MubiState::Water) {
+          closed_arc("M 57 77 C 59 80, 61 80, 63 77");
+        } else {
+          closed_arc("M 55 76 C 58 82, 62 82, 65 76");
+        }
       } else {
         eye(46.5, 65);
         eye(73.5, 65);
-        if (act == 3) {
-          // Teary begging droplets welling under each eye.
-          Gdiplus::SolidBrush tear_brush(argb(217, "#65C8B8"));
-          graphics.FillEllipse(&tear_brush, 45.1f, 69.5f, 2.8f, 4.2f);
-          graphics.FillEllipse(&tear_brush, 72.1f, 69.5f, 2.8f, 4.2f);
-        }
-        if (state == MubiState::Ack) {
-          closed_arc("M 57.5 74 C 59 75.4, 61 75.4, 62.5 74");
-        }
+        closed_arc("M 57.5 77 C 59 78.4, 61 78.4, 62.5 77");
       }
+      // Gentle cheek color; no pleading tears for ordinary companionship.
+      Gdiplus::SolidBrush blush(argb(smiling ? 100 : 48, "#E8A99D"));
+      graphics.FillEllipse(&blush, 29.0f, 73.5f, 14.0f, 7.0f);
+      graphics.FillEllipse(&blush, 78.0f, 73.5f, 14.0f, 7.0f);
 
       // Per-state props (one expressive gesture per cue, #56 §4).
       if (state == MubiState::Water) {
@@ -997,16 +1132,22 @@ struct MubiCompanion {
         Gdiplus::SolidBrush glint_brush(argb(a, "#F2C96B"));
         graphics.FillPath(&glint_brush, &glint);
       } else if (state == MubiState::Focus) {
-        Gdiplus::SolidBrush moon_brush(argb(190, "#8DA1B5"));
-        graphics.FillEllipse(&moon_brush, 88.0f, 30.0f, 16.0f, 16.0f);
+        // Crescent silhouette rather than an ambiguous solid blue dot.
+        Gdiplus::GraphicsPath moon;
+        parse_path("M 99 30 C 91 29, 86 35, 88 42 "
+                   "C 90 49, 100 49, 104 42 "
+                   "C 95 45, 91 35, 99 30 Z", true, moon);
+        Gdiplus::SolidBrush moon_brush(argb(210, "#8DA1B5"));
+        graphics.FillPath(&moon_brush, &moon);
       }
 
       graphics.ResetTransform();
 
-      // Message capsule + Later pill, stacked under the character exactly
-      // like the macOS MubiView card. Painted into the same alpha surface —
+      // Message capsule above the character, matching macOS. The optional
+      // Later pill is below the pet. Painted into the same alpha surface —
       // no second window anywhere.
-      if (!message.empty()) {
+      auto const caption = ReactionCaption();
+      if (!caption.empty() && lay.capsule.right > lay.capsule.left) {
         // GDI+ has no rounded-rect path primitive: four quarter arcs.
         // (GraphicsPath cannot be returned by value — its copy ctor is
         // protected — so the lambda fills a caller-owned path.)
@@ -1036,23 +1177,22 @@ struct MubiCompanion {
                                   1.0f * dpf);
           graphics.DrawPath(&cap_stroke, &cap_path);
         }
-        // Message: leading-aligned, up to 3 wrapped lines, ellipsis when
-        // longer — the same contract as the macOS capsule Text.
+        // Message: paint the complete caption using the same wrapping width as measurement.
         {
-          Gdiplus::FontFamily family(IsCjkText(message) ? L"Microsoft YaHei UI"
+          Gdiplus::FontFamily family(IsCjkText(caption) ? L"Microsoft YaHei UI"
                                                         : L"Segoe UI");
           Gdiplus::Font font(&family, 14.0f * dpf, Gdiplus::FontStyleBold,
                              Gdiplus::UnitPixel);
           Gdiplus::StringFormat fmt;
           fmt.SetAlignment(Gdiplus::StringAlignmentNear);
           fmt.SetLineAlignment(Gdiplus::StringAlignmentNear);
-          fmt.SetTrimming(Gdiplus::StringTrimmingEllipsisWord);
+          fmt.SetTrimming(Gdiplus::StringTrimmingNone);
           Gdiplus::SolidBrush text_brush(dark ? argb(255, "#F1EEE7")
                                               : argb(255, "#2D2A28"));
           Gdiplus::RectF box(cap_box.X + 16.0f * dpf, cap_box.Y + 10.0f * dpf,
                              cap_box.Width - 32.0f * dpf,
                              cap_box.Height - 20.0f * dpf);
-          graphics.DrawString(message.c_str(), -1, &font, box, &fmt,
+          graphics.DrawString(caption.c_str(), -1, &font, box, &fmt,
                               &text_brush);
         }
         if (lay.later.right > lay.later.left) {
@@ -1065,7 +1205,7 @@ struct MubiCompanion {
               static_cast<float>(lay.later.bottom - lay.later.top));
           Gdiplus::GraphicsPath tag_path;
           float const tag_cap = tag_box.Height;
-          tag_path.AddArc(tag_box.X, tag_box.Y, tag_cap, tag_cap, 180, 180);
+          tag_path.AddArc(tag_box.X, tag_box.Y, tag_cap, tag_cap, 90, 180);
           tag_path.AddArc(tag_box.X + tag_box.Width - tag_cap, tag_box.Y,
                           tag_cap, tag_cap, 270, 180);
           tag_path.CloseFigure();
@@ -1297,13 +1437,16 @@ struct MubiCompanion {
         Gdiplus::GraphicsPath menu_path;
         {
           float const r_cap = menu_box.Height;
-          menu_path.AddArc(menu_box.X, menu_box.Y, r_cap, r_cap, 180, 180);
+          menu_path.AddArc(menu_box.X, menu_box.Y, r_cap, r_cap, 90, 180);
           menu_path.AddArc(menu_box.X + menu_box.Width - r_cap, menu_box.Y,
                            r_cap, r_cap, 270, 180);
           menu_path.CloseFigure();
         }
-        Gdiplus::SolidBrush menu_brush(dark ? Gdiplus::Color(166, 40, 38, 34)
-                                            : Gdiplus::Color(166, 248, 247, 243));
+        // Match the SwiftUI companion's high-contrast resting capsule.
+        // The proximity timer invalidates the surface only on hover transitions.
+        Gdiplus::SolidBrush menu_brush(
+            dark ? Gdiplus::Color(menu_hover ? 255 : 230, 40, 38, 34)
+                 : Gdiplus::Color(menu_hover ? 255 : 240, 248, 247, 243));
         graphics.FillPath(&menu_brush, &menu_path);
         Gdiplus::Pen menu_stroke(dark ? Gdiplus::Color(31, 255, 255, 255)
                                       : Gdiplus::Color(26, 0, 0, 0),
@@ -1322,13 +1465,23 @@ struct MubiCompanion {
     // Cache the straight-alpha plane for the per-pixel proximity and hit
     // tests (the alpha byte is untouched by premultiply; copy before it
     // anyway so the cache stays independent of the DIB lifetime).
-    alpha_cache.resize(static_cast<size_t>(size.cx) * size.cy);
+    // Stage hit-test data until the compositor accepts this frame.
+    // A failed update must retain the geometry of the previous frame.
+    try {
+      next_alpha.resize(static_cast<size_t>(size.cx) * size.cy);
+    } catch (...) {
+      ::SelectObject(mem, old);
+      ::DeleteObject(dib);
+      ::DeleteDC(mem);
+      ::ReleaseDC(nullptr, screen);
+      mubi_trace("render:alpha-allocation-failed");
+      return;
+    }
     {
       BYTE const* src_bits = static_cast<BYTE*>(bits);
-      int const pixels = size.cx * size.cy;
-      for (int i = 0; i < pixels; ++i) alpha_cache[i] = src_bits[i * 4 + 3];
+      size_t const pixels = next_alpha.size();
+      for (size_t i = 0; i < pixels; ++i) next_alpha[i] = src_bits[i * 4 + 3];
     }
-    alpha_size = size;
 
     mubi_detail::premultiply(static_cast<BYTE*>(bits), size.cx * size.cy);
 
@@ -1343,6 +1496,12 @@ struct MubiCompanion {
     if (!::UpdateLayeredWindow(hwnd, screen, ppt_dst, &size, mem, &src, 0,
                                &blend, ULW_ALPHA)) {
       mubi_trace("render:ulw-failed");
+    } else {
+      alpha_cache.swap(next_alpha);
+      alpha_size = lay.surface;
+      rendered_menu_rect = lay.menu;
+      rendered_pet_rect = lay.pet;
+      rendered_layout = lay;
     }
     ::SelectObject(mem, old);
     ::DeleteObject(dib);
@@ -1468,7 +1627,10 @@ struct MubiCompanion {
       case MubiState::Ack: ms = 450; break;
       default: ms = 0; break;  // eyes/idle/focus are the quietest poses
     }
-    if (ms == 0 || motion == "still") return;
+    BOOL client_animation_enabled = TRUE;
+    ::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
+                            &client_animation_enabled, 0);
+    if (ms == 0 || motion == "still" || !client_animation_enabled) return;
     anim_progress = 0.0;
     anim_total_ticks = ms / 33 + 1;
     if (!anim_timer) {
@@ -1492,16 +1654,23 @@ struct MubiCompanion {
     // "Always show label" means persistent idle text, NOT a recurring
     // five-second idle timer that repeatedly wakes and recreates Mubi.
     if (message.empty()) return;
+    ScheduleLabelReturn(std::chrono::milliseconds(5000));
+  }
+
+  // A reused timer must always have the same callback, irrespective of
+  // whether an acknowledgement or a transient label first allocated it.
+  void ScheduleLabelReturn(std::chrono::milliseconds delay) {
+    if (label_timer) label_timer.Stop();
     if (!label_timer) {
-      label_timer = make_timer(std::chrono::milliseconds(5000), false,
-                               [this] {
-                                 if (visit_phase != VisitPhase::None)
-                                   BeginReturn();
-                                 else
-                                   ShowIdle();
-                               });
+      label_timer = make_timer(delay, false, [this] {
+        if (IsDueState(anim_state)) return;
+        if (visit_phase != VisitPhase::None)
+          BeginReturn();
+        else
+          ShowIdle();
+      });
     }
-    label_timer.Interval(std::chrono::milliseconds(5000));
+    label_timer.Interval(delay);
     label_timer.Start();
   }
 
@@ -1512,7 +1681,7 @@ struct MubiCompanion {
     // 只做了一部分 / 确认所选 / × 隐藏这次), the ••• button opens the menu,
     // and the character surface is companionship ONLY — a pat never
     // completes anything. The capsule and empty surface answer nothing.
-    CueCardLayout const lay = ComputeLayout();
+    CueCardLayout const& lay = rendered_layout;
     POINT const point{x, y};
     if (attending && !bubble_title.empty()) {
       if (::PtInRect(&lay.bubble_close, point)) {
@@ -1543,7 +1712,7 @@ struct MubiCompanion {
                ++i) {
             if (kind_checked[i]) selected.push_back(kind_symbols[i]);
           }
-          on_partial_confirm(selected);
+          if (!selected.empty()) on_partial_confirm(selected);
         }
         return;
       }
@@ -1562,10 +1731,15 @@ struct MubiCompanion {
       }
     }
     if (::PtInRect(&lay.menu, point)) {
-      if (on_menu_opened) on_menu_opened();
+      if (on_menu_opened && !menu_tracking) {
+        menu_tracking = true;
+        try { on_menu_opened(); } catch (...) { menu_tracking = false; throw; }
+        menu_tracking = false;
+      }
       return;
     }
     if (::PtInRect(&lay.pet, point)) {
+      ReactPat();
       if (on_pet) on_pet();
     }
   }
@@ -1582,7 +1756,7 @@ struct MubiCompanion {
     }
     proximity_timer = make_timer(std::chrono::milliseconds(100), true,
                                  [this] {
-      if (hwnd == nullptr || dragging) return;
+      if (hwnd == nullptr || dragging || press_active || menu_tracking) return;
       POINT cursor{};
       if (!::GetCursorPos(&cursor)) return;
       RECT rect{};
@@ -1594,6 +1768,14 @@ struct MubiCompanion {
       bool const hittable_now =
           (ex & static_cast<LONG_PTR>(WS_EX_TRANSPARENT)) == 0;
       if (on_mubi != hittable_now) ApplyPlacementStyle(on_mubi);
+      POINT local{cursor.x - rect.left, cursor.y - rect.top};
+      // Reuse the actual painted rectangle; avoid measuring text and allocating
+      // GDI+ objects on every 100 ms proximity tick.
+      bool const hovered = on_mubi && ::PtInRect(&rendered_menu_rect, local) != FALSE;
+      if (hovered != menu_hover) {
+        menu_hover = hovered;
+        Render(anim_state, current_message);
+      }
     });
     proximity_timer.Start();
   }
@@ -1603,7 +1785,26 @@ struct MubiCompanion {
     ApplyPlacementStyle(false);
   }
 
-  void StartAct(int kind, bool attending) {
+  void ReactPat() {
+    // Reaction is independent of the pending reminder and its lifetime.
+    if (hwnd == nullptr) return;
+    pat_expression = static_cast<int>(pat_count++ % 3) + 1;
+    StopPlay();
+    Render(anim_state, current_message);
+    if (!pat_timer) {
+      pat_timer = make_timer(std::chrono::milliseconds(4000), false, [this] {
+        pat_expression = 0;
+        if (hwnd != nullptr) {
+          Render(anim_state, current_message);
+          SchedulePlay(attending);
+        }
+      });
+    }
+    pat_timer.Stop();
+    pat_timer.Start();
+  }
+
+  void StartAct(int kind, bool /*attending*/) {
     if (act_timer) act_timer.Stop();
     act = kind;
     act_side = (::GetTickCount64() % 2) == 0 ? 1.0 : -1.0;
@@ -1611,7 +1812,7 @@ struct MubiCompanion {
     act_total_ticks = 600.0 / 33.0 + 1.0;
     if (!act_timer) {
       act_timer = make_timer(std::chrono::milliseconds(33), true,
-                             [this, attending] {
+                             [this] {
         act_progress = std::min(
             1.0, act_progress + 1.0 / act_total_ticks);
         Render(anim_state, current_message);
@@ -1619,7 +1820,7 @@ struct MubiCompanion {
           if (act_timer) act_timer.Stop();
           act = 0;
           act_progress = 1.0;
-          SchedulePlay(attending);
+          SchedulePlay(this->attending);
         }
       });
     }
@@ -1641,15 +1842,15 @@ struct MubiCompanion {
                   : 12000 + (::GetTickCount64() % 10000));
     if (!play_timer) {
       play_timer = make_timer(std::chrono::milliseconds(ms), false,
-                              [this, attending] {
+                              [this] {
         if (play_timer) play_timer.Stop();
-        if (motion == "still" || quiet || attending != this->attending) {
+        if (motion == "still" || quiet) {
           return;
         }
-        int const kind = attending
-            ? static_cast<int>(::GetTickCount64() % 3) + 1
+        int const kind = this->attending
+            ? static_cast<int>(::GetTickCount64() % 2) + 1
             : (::GetTickCount64() % 2 == 0 ? 4 : 1);
-        StartAct(kind, attending);
+        StartAct(kind, this->attending);
       });
     }
     play_timer.Interval(std::chrono::milliseconds(ms));

@@ -207,8 +207,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self.companion?.showAck()
         }
-        companion?.onMenuButton = { [weak self] rect in
-            self?.popupCompanionMenu(at: rect)
+        companion?.onMenuButton = { [weak self] rect, surface in
+            self?.popupCompanionMenu(at: rect, avoiding: surface)
         }
         syncCompanionConfig()
         companion?.showIdle()
@@ -225,16 +225,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installMainWindow(model: MoveBitModel) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
-                              styleMask: [.titled, .closable, .miniaturizable, .resizable,
-                                          .fullSizeContentView],
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
-        // Compact titlebar (2026-11-15 辅助窗口): the platform titlebar row
-        // carries the traffic lights; the title text is hidden and the leaf
-        // mark + wordmark render inside the content's titlebar row.
+        // Native AppKit titlebar: centered title and system traffic lights.
+        // SwiftUI owns only the segmented navigation and page content.
         window.title = "MoveBit"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.toolbarStyle = .unified
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
         window.minSize = NSSize(width: 460, height: 420)
         window.contentView = NSHostingView(rootView: MainView().environmentObject(model))
         window.center()
@@ -364,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The pet's ••• button pops the same menu as the tray at its anchor.
     private var companionMenuHandlers: [String: () -> Void] = [:]
 
-    func popupCompanionMenu(at screenRect: NSRect) {
+    func popupCompanionMenu(at screenRect: NSRect, avoiding surface: NSRect? = nil) {
         let menu = NSMenu()
         companionMenuHandlers.removeAll()
         for item in makeTrayItems() {
@@ -384,11 +381,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
         menu.autoenablesItems = false
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: screenRect.minX,
-                               y: screenRect.maxY + 6),
-                   in: nil)
+        // Open beside the anchor, not above the button through the pet.
+        // NSMenu's positioning point is its upper-left corner in screen space.
+        let screen = NSScreen.screens.first {
+            $0.frame.contains(NSPoint(x: screenRect.midX, y: screenRect.midY))
+        } ?? NSScreen.main
+        let available = screen?.visibleFrame ?? screenRect
+        let size = menu.size
+        // Use a minimal button-relative gap, while treating the actual
+        // surface (including any visible invitation) as an obstacle.
+        let position = companionMenuPosition(anchor: screenRect,
+                                             occupied: surface ?? screenRect,
+                                             available: available,
+                                             size: size)
+        let x = position.x
+        let y = position.y
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: nil)
     }
+
 
     @objc private func invokeCompanionMenuItem(_ sender: NSMenuItem) {
         guard let identifier = sender.identifier?.rawValue,
