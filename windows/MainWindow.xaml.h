@@ -78,6 +78,9 @@ struct MainWindow : MainWindowT<MainWindow> {
   bool session_registered_ = false;
   bool system_backend_ready_ = false;
   bool system_rpc_pending_ = false;
+  unsigned system_retry_seconds_ = 1;
+  Microsoft::UI::Dispatching::DispatcherQueueTimer system_retry_timer_{nullptr};
+  void ScheduleSystemRetry();
   unsigned long long system_revision_ = 0;
   void Bootstrap();
   void HandleEvent(std::string const& name, rivet::Value const& value);

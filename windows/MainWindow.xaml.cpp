@@ -150,6 +150,8 @@ MainWindow::MainWindow() {
       });
   Closed([this](IInspectable const&, WindowEventArgs const&) {
     // Best-effort flush with a 1 s budget (port of FlushToday-on-exit).
+    system_backend_ready_ = false;
+    if (system_retry_timer_) system_retry_timer_.Stop();
     RemoveSystemObservers();
     tray_.Detach();
     if (api_ != nullptr) {
@@ -284,7 +286,23 @@ LRESULT CALLBACK MainWindow::SystemWindowProc(HWND hwnd, UINT message,
   return ::DefSubclassProc(hwnd, message, wparam, lparam);
 }
 
+void MainWindow::ScheduleSystemRetry() {
+  if (!system_backend_ready_ || really_quitting_) return;
+  if (!system_retry_timer_) {
+    system_retry_timer_ = dispatcher_.CreateTimer();
+    system_retry_timer_.IsRepeating(false);
+    auto const weak = get_weak();
+    system_retry_timer_.Tick([weak](auto const&, auto const&) {
+      if (auto w = weak.get()) w->SyncSystemState();
+    });
+  }
+  system_retry_timer_.Interval(std::chrono::seconds(system_retry_seconds_));
+  system_retry_seconds_ = std::min(30u, system_retry_seconds_ * 2);
+  system_retry_timer_.Start();
+}
+
 void MainWindow::SyncSystemState() {
+  if (system_retry_timer_) system_retry_timer_.Stop();
   if (SystemInactive()) {
     companion_.Dismiss();
     micro_.Dismiss();
@@ -295,6 +313,7 @@ void MainWindow::SyncSystemState() {
   auto const revision = system_revision_;
   auto const weak = get_weak();
   system_rpc_pending_ = true;
+  try {
   (void)api_->set_system_inactive_async(SystemInactive(),
       [weak, revision](rivet_app::Result<void> result) {
         if (auto self = weak.get()) {
@@ -305,7 +324,11 @@ void MainWindow::SyncSystemState() {
                 w->SyncSystemState();
                 return;
               }
-              if (result.error) return;
+              if (result.error) {
+                w->ScheduleSystemRetry();
+                return;
+              }
+              w->system_retry_seconds_ = 1;
               if (!w->SystemInactive() && !w->companion_.NativeWindow())
                 w->companion_.SetQuiet(w->model_.quiet);
               w->RefreshStatesAfterTick();
@@ -313,6 +336,10 @@ void MainWindow::SyncSystemState() {
           });
         }
       });
+  } catch (...) {
+    system_rpc_pending_ = false;
+    ScheduleSystemRetry();
+  }
 }
 
 void MainWindow::SubscribeEvents() {

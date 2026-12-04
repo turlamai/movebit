@@ -199,6 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemStateTask = Task { [weak self] in
             guard let self else { return }
             defer { self.systemStateTask = nil }
+            var retryDelay: UInt64 = 1_000_000_000
             while !Task.isCancelled {
                 let revision = self.systemStateRevision
                 let inactive = self.systemInactive
@@ -206,9 +207,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 do {
                     try await api.set_system_inactive(enabled: inactive)
                 } catch {
-                    // Keep local suppression; retry on the next workspace event.
-                    return
+                    // Retry transient transport failures without a hot loop.
+                    // Read the newest desired state on each attempt.
+                    do { try await Task.sleep(nanoseconds: retryDelay) }
+                    catch { return }
+                    retryDelay = min(retryDelay * 2, 30_000_000_000)
+                    continue
                 }
+                retryDelay = 1_000_000_000
                 if revision == self.systemStateRevision {
                     self.syncCuePresentation()
                     return
