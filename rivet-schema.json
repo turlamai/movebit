@@ -827,6 +827,22 @@
     {
       "arguments": [
         {
+          "name": "enabled",
+          "type": {
+            "kind": "scalar",
+            "name": "Bool"
+          }
+        }
+      ],
+      "name": "set-system-inactive",
+      "result": {
+        "kind": "scalar",
+        "name": "Void"
+      }
+    },
+    {
+      "arguments": [
+        {
           "name": "id",
           "type": {
             "kind": "scalar",

@@ -648,6 +648,14 @@
   (publish-pending-cues! rt)
   (void))
 
+;; Native hosts report combined system lock/suspend state, not user Focus.
+(define-rpc (set-system-inactive [enabled : Bool] : Void)
+  (define rt (require-runtime))
+  (orchestrator-set-system-inactive! (runtime-orchestrator rt) enabled)
+  (publish-pending-cues! rt)
+  (publish-stats! rt)
+  (void))
+
 ;; Host capability report (character surface safety, OS Reduce Motion).
 (define-rpc (set-host-capability [character-surface-supported : Bool]
                                  [reduce-motion : Bool] : Void)

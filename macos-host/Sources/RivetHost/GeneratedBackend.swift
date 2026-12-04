@@ -387,6 +387,10 @@ public struct RivetAPI: Sendable {
         let rivetResult = try await client.call("set-sync-dir", arguments: [encode_String(path)])
         return try decode_Void(rivetResult)
     }
+    public func set_system_inactive(enabled: Bool) async throws -> Void {
+        let rivetResult = try await client.call("set-system-inactive", arguments: [encode_Bool(enabled)])
+        return try decode_Void(rivetResult)
+    }
     public func snooze_cue(id: Int64) async throws -> Void {
         let rivetResult = try await client.call("snooze-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
