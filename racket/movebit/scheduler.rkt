@@ -30,6 +30,8 @@
          micro-cycle-ms
          snooze-ms
          scheduler-tick!
+         scheduler-set-system-inactive!
+         scheduler-system-inactive?
          scheduler-pause-for!
          scheduler-resume!
          scheduler-end-session!
@@ -54,6 +56,7 @@
    water-accum-ms
    micro-accum-ms
    session-accum-ms
+   system-inactive      ; independent of the user's timed pause
    paused-until-ms      ; #f or integer-ms
    stats                ; day-stats (immutable, replaced on day roll)
    restored-for         ; #f or date key (RestoreToday idempotence)
@@ -105,6 +108,7 @@
                      #f
                      0 0 0 0
                      #f
+                     #f
                      (fresh-stats (ms->date-key (now)))
                      #f
                      on-reminder
@@ -125,6 +129,21 @@
 ;; Continuous active work since the last real break/pause/day boundary.
 (define (scheduler-current-session-active-time-ms s)
   (max 0 (movebit-scheduler-session-accum-ms s)))
+
+(define (scheduler-system-inactive? s)
+  (movebit-scheduler-system-inactive s))
+
+;; Native hosts will supply the combined lock/suspend state. Duplicate
+;; notifications are harmless; neither transition changes the user's pause.
+(define (scheduler-set-system-inactive! s inactive?)
+  (unless (boolean? inactive?)
+    (raise-argument-error 'scheduler-set-system-inactive! "boolean?" inactive?))
+  (unless (eq? inactive? (scheduler-system-inactive? s))
+    (set-movebit-scheduler-system-inactive! s inactive?)
+    (set-movebit-scheduler-last-tick-ms! s ((movebit-scheduler-now s)))
+    (set-movebit-scheduler-session-accum-ms! s 0)
+    (reset-cycles! s)
+    (set-movebit-scheduler-was-away! s #f)))
 
 (define (scheduler-paused? s)
   (define until (movebit-scheduler-paused-until-ms s))
@@ -199,7 +218,10 @@
              (set-movebit-scheduler-last-tick-ms! s paused-until))
            (set-movebit-scheduler-paused-until-ms! s #f)]))
 
-  (unless (movebit-scheduler-paused-until-ms s)
+  (when (scheduler-system-inactive? s)
+    (set-movebit-scheduler-last-tick-ms! s now))
+  (unless (or (scheduler-system-inactive? s)
+              (movebit-scheduler-paused-until-ms s))
     (define raw-delta (- now (movebit-scheduler-last-tick-ms s)))
     (define delta
       (cond [(< raw-delta 0) 0]            ; clock stepped backwards
