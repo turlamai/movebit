@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 import RivetEmbedding
 import RivetRuntime
 import RivetSystem
@@ -180,6 +181,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         center.addObserver(self, selector: #selector(systemDidWake(_:)), name: NSWorkspace.didWakeNotification, object: nil)
         center.addObserver(self, selector: #selector(sessionDidResign(_:)), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(sessionDidBecome(_:)), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        // Seed the public console-session state before the backend starts.
+        // The snapshot can be absent (e.g. a headless launch); unknown
+        // remains unknown rather than suppressing reminders indefinitely.
+        if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+           let onConsole = session[kCGSessionOnConsoleKey as String] as? Bool {
+            sessionInactive = !onConsole
+        }
     }
 
     @objc private func systemWillSleep(_ note: Notification) { systemSleeping = true; syncSystemState() }
