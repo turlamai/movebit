@@ -334,17 +334,15 @@ struct MubiCompanion {
     mubi_trace("dismiss:enter");
     StopVisit();
     StopProximity();
+    StopPlay();
+    if (pat_timer) pat_timer.Stop();
+    if (anim_timer) anim_timer.Stop();
+    if (label_timer) label_timer.Stop();
     if (hwnd != nullptr) {
       ::DestroyWindow(hwnd);
       hwnd = nullptr;
     }
-    if (pat_timer) pat_timer.Stop();
     pat_expression = 0;
-    if (anim_timer) anim_timer.Stop();
-    if (label_timer) label_timer.Stop();
-    if (act_timer) act_timer.Stop();
-    if (play_timer) play_timer.Stop();
-    if (proximity_timer) proximity_timer.Stop();
     alpha_size = SIZE{0, 0};
     rendered_menu_rect = RECT{};
     menu_hover = false;
@@ -1751,12 +1749,16 @@ struct MubiCompanion {
   // (~100 ms) of the cursor leaving the character.
   void StartProximity() {
     if (proximity_timer) {
-      proximity_timer.Start();
+      if (!proximity_timer.IsRunning()) proximity_timer.Start();
       return;
     }
     proximity_timer = make_timer(std::chrono::milliseconds(100), true,
                                  [this] {
-      if (hwnd == nullptr || dragging || press_active || menu_tracking) return;
+      if (hwnd == nullptr) {
+        if (proximity_timer) proximity_timer.Stop();
+        return;
+      }
+      if (dragging || press_active || menu_tracking) return;
       POINT cursor{};
       if (!::GetCursorPos(&cursor)) return;
       RECT rect{};
@@ -1805,6 +1807,7 @@ struct MubiCompanion {
   }
 
   void StartAct(int kind, bool /*attending*/) {
+    if (hwnd == nullptr) return;
     if (act_timer) act_timer.Stop();
     act = kind;
     act_side = (::GetTickCount64() % 2) == 0 ? 1.0 : -1.0;
@@ -1813,6 +1816,7 @@ struct MubiCompanion {
     if (!act_timer) {
       act_timer = make_timer(std::chrono::milliseconds(33), true,
                              [this] {
+        if (hwnd == nullptr) { StopPlay(); return; }
         act_progress = std::min(
             1.0, act_progress + 1.0 / act_total_ticks);
         Render(anim_state, current_message);
@@ -1829,7 +1833,7 @@ struct MubiCompanion {
 
   void SchedulePlay(bool attending) {
     if (play_timer) play_timer.Stop();
-    if (motion == "still" || quiet) return;
+    if (hwnd == nullptr || motion == "still" || quiet) return;
     BOOL client_animation_enabled = TRUE;
     if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
                                 &client_animation_enabled, 0) &&
@@ -1844,7 +1848,7 @@ struct MubiCompanion {
       play_timer = make_timer(std::chrono::milliseconds(ms), false,
                               [this] {
         if (play_timer) play_timer.Stop();
-        if (motion == "still" || quiet) {
+        if (hwnd == nullptr || motion == "still" || quiet) {
           return;
         }
         int const kind = this->attending
