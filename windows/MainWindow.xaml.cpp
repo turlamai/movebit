@@ -7,11 +7,15 @@
 
 #include <chrono>
 #include <dbghelp.h>
+#include <commctrl.h>
+#include <wtsapi32.h>
 #include <fstream>
 #include <stdexcept>
 
 #pragma comment(lib, "dbghelp.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "wtsapi32.lib")
 
 namespace {
 
@@ -146,6 +150,7 @@ MainWindow::MainWindow() {
       });
   Closed([this](IInspectable const&, WindowEventArgs const&) {
     // Best-effort flush with a 1 s budget (port of FlushToday-on-exit).
+    RemoveSystemObservers();
     tray_.Detach();
     if (api_ != nullptr) {
       auto future = api_->flush_now();
@@ -161,6 +166,7 @@ MainWindow::MainWindow() {
     ::ExitProcess(0);
   });
   InitTray();
+  InstallSystemObservers();
   ApplyTexts();
   InitializeBackendAsync();
 }
@@ -238,6 +244,75 @@ winrt::fire_and_forget MainWindow::InitializeBackendAsync() {
       }
     });
   }
+}
+
+void MainWindow::InstallSystemObservers() {
+  auto native = try_as<::IWindowNative>();
+  HWND hwnd = nullptr;
+  if (!native || FAILED(native->get_WindowHandle(&hwnd)) || !hwnd) return;
+  if (!::SetWindowSubclass(hwnd, &MainWindow::SystemWindowProc, 1,
+                           reinterpret_cast<DWORD_PTR>(this))) return;
+  system_hwnd_ = hwnd;
+  session_registered_ = ::WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) != FALSE;
+}
+
+void MainWindow::RemoveSystemObservers() {
+  if (!system_hwnd_) return;
+  if (session_registered_) ::WTSUnRegisterSessionNotification(system_hwnd_);
+  ::RemoveWindowSubclass(system_hwnd_, &MainWindow::SystemWindowProc, 1);
+  system_hwnd_ = nullptr;
+  session_registered_ = false;
+}
+
+LRESULT CALLBACK MainWindow::SystemWindowProc(HWND hwnd, UINT message,
+    WPARAM wparam, LPARAM lparam, UINT_PTR id, DWORD_PTR data) {
+  auto* self = reinterpret_cast<MainWindow*>(data);
+  if (message == WM_NCDESTROY) {
+    self->RemoveSystemObservers();
+  } else if (message == WM_POWERBROADCAST || message == WM_WTSSESSION_CHANGE) {
+    bool const before = self->SystemInactive();
+    if (message == WM_POWERBROADCAST) {
+      if (wparam == PBT_APMSUSPEND) self->system_sleeping_ = true;
+      if (wparam == PBT_APMRESUMEAUTOMATIC || wparam == PBT_APMRESUMESUSPEND)
+        self->system_sleeping_ = false;
+    } else {
+      if (wparam == WTS_SESSION_LOCK) self->session_locked_ = true;
+      if (wparam == WTS_SESSION_UNLOCK) self->session_locked_ = false;
+    }
+    if (before != self->SystemInactive()) self->SyncSystemState();
+  }
+  return ::DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
+void MainWindow::SyncSystemState() {
+  if (SystemInactive()) {
+    companion_.Dismiss();
+    micro_.Dismiss();
+    toast_.Dismiss();
+  }
+  ++system_revision_;
+  if (!system_backend_ready_ || !api_ || system_rpc_pending_) return;
+  auto const revision = system_revision_;
+  auto const weak = get_weak();
+  system_rpc_pending_ = true;
+  (void)api_->set_system_inactive_async(SystemInactive(),
+      [weak, revision](rivet_app::Result<void> result) {
+        if (auto self = weak.get()) {
+          self->dispatcher_.TryEnqueue([weak, revision, result] {
+            if (auto w = weak.get()) {
+              w->system_rpc_pending_ = false;
+              if (revision != w->system_revision_) {
+                w->SyncSystemState();
+                return;
+              }
+              if (result.error) return;
+              if (!w->SystemInactive() && !w->companion_.NativeWindow())
+                w->companion_.SetQuiet(w->model_.quiet);
+              w->RefreshStatesAfterTick();
+            }
+          });
+        }
+      });
 }
 
 void MainWindow::SubscribeEvents() {
@@ -318,7 +393,9 @@ void MainWindow::Bootstrap() {
                                                       .companion_free_x,
                                                   w->model_.config
                                                       .companion_free_y);
-                                              w->companion_.ShowIdle();
+                                              w->system_backend_ready_ = true;
+                                              if (!w->SystemInactive()) w->companion_.ShowIdle();
+                                              w->SyncSystemState();
                                               w->ReloadOutcomes();
                                               w->ReloadHistory();
                                               w->ReloadAutostart();
@@ -394,6 +471,7 @@ char const* kind_word_key(char const* symbol);
 std::string InvitationTitle(std::vector<rivet_app::ReminderKind> const& kinds);
 
 void MainWindow::HandleHealthCue(rivet_app::HealthCue const& cue) {
+  if (SystemInactive()) return;
   // The backend planned the delivery; the host only renders it. The Mubi
   // companion is the v1 default; the R1 cards stay as the notification
   // fallback path.
