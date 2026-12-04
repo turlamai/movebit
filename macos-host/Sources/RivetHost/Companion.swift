@@ -809,7 +809,6 @@ final class CompanionController: NSObject {
     private var presentation = CompanionPresentation()
     private var host: CompanionHostingView?
     private var moodResetTask: Task<Void, Never>?
-    private var idleTask: Task<Void, Never>?
 
     // One short approach per real due cue is GONE with the 2026-11-15
     // contract: the invitation waits attached to the pet. No roaming timer.
@@ -949,6 +948,9 @@ final class CompanionController: NSObject {
     }
 
     func hide() {
+        proximityTask?.cancel()
+        proximityTask = nil
+        panel?.ignoresMouseEvents = true
         panel?.orderOut(nil)
     }
 
@@ -1137,10 +1139,15 @@ final class CompanionController: NSObject {
     /// pointer proximity — the surface stays pointer-through everywhere
     /// except while the cursor rests on it (issue #54).
     private func startProximityMonitor() {
-        proximityTask?.cancel()
+        // Repeated backend updates must not restart an already-running poll.
+        guard proximityTask == nil else { return }
         proximityTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, let panel = self.panel else { return }
+                guard panel.isVisible else {
+                    self.proximityTask = nil
+                    return
+                }
                 let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
                 if panel.ignoresMouseEvents != !hittable {
                     panel.ignoresMouseEvents = !hittable
