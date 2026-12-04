@@ -256,6 +256,29 @@ void MainWindow::InstallSystemObservers() {
                            reinterpret_cast<DWORD_PTR>(this))) return;
   system_hwnd_ = hwnd;
   session_registered_ = ::WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) != FALSE;
+  // Register before taking the initial snapshot so subsequent transitions
+  // are delivered to this window. A failed query leaves the event-driven
+  // state intact; unknown must not be interpreted as a locked session.
+  DWORD session = 0;
+  if (::ProcessIdToSessionId(::GetCurrentProcessId(), &session)) {
+    LPWSTR buffer = nullptr;
+    DWORD bytes = 0;
+    if (::WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE, session,
+                                      WTSSessionInfoEx, &buffer, &bytes)) {
+      if (buffer && bytes >= sizeof(WTSINFOEXW)) {
+        auto const* info = reinterpret_cast<WTSINFOEXW const*>(buffer);
+        if (info->Level == 1) {
+          auto const flags = info->Data.WTSInfoExLevel1.SessionFlags;
+          if (flags == WTS_SESSIONSTATE_LOCK) session_locked_ = true;
+          else if (flags == WTS_SESSIONSTATE_UNLOCK) session_locked_ = false;
+        }
+      }
+      if (buffer) ::WTSFreeMemory(buffer);
+    }
+  }
+  if (!session_registered_) {
+    ::OutputDebugStringW(L"MoveBit: WTS notifications unavailable; idle/gap fallback remains active.\n");
+  }
 }
 
 void MainWindow::RemoveSystemObservers() {
