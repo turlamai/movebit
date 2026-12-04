@@ -75,7 +75,7 @@
 (define (fresh-stats key)
   (day-stats key 0 0 0 0 0))
 
-(define max-tick-delta-ms (* 10 60 1000)) ; system sleep / VM suspend clamp
+(define max-tick-delta-ms (* 10 60 1000)) ; unobserved interval threshold
 
 (define minute-ms 60000)
 
@@ -203,13 +203,20 @@
     (define raw-delta (- now (movebit-scheduler-last-tick-ms s)))
     (define delta
       (cond [(< raw-delta 0) 0]            ; clock stepped backwards
-            [(> raw-delta max-tick-delta-ms) max-tick-delta-ms]
+            [(> raw-delta max-tick-delta-ms) 0] ; unobserved sleep/suspend gap
             [else raw-delta]))
     (set-movebit-scheduler-last-tick-ms! s now)
 
     (define idle ((movebit-scheduler-idle s)))
     (define away (and idle (>= idle away-threshold-seconds)))
     (cond
+      [(> raw-delta max-tick-delta-ms)
+       ;; A long observation gap is not evidence of active work. Restart
+       ;; the continuous session and cadence rather than issuing a stale
+       ;; reminder immediately on wake. Preserve already recorded totals.
+       (set-movebit-scheduler-session-accum-ms! s 0)
+       (reset-cycles! s)
+       (set-movebit-scheduler-was-away! s (and away #t))]
       [away
        (unless (movebit-scheduler-was-away s)
          ;; The continuous-work session ends as soon as a real away interval
