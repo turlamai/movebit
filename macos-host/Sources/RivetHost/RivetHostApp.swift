@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import CoreGraphics
 import RivetEmbedding
 import RivetRuntime
 import RivetSystem
@@ -125,6 +126,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // Retained for the process lifetime: dropping it releases the lease.
     private var instanceLease: RivetSingleInstance?
     private(set) var model: MoveBitModel?
+    private var systemSleeping = false
+    private var sessionInactive = false
+    private var systemInactive: Bool { systemSleeping || sessionInactive }
+    private var systemStateTask: Task<Void, Never>?
+    private var systemStateRevision = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Second launches exit; the running instance keeps the tray.
@@ -157,13 +163,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         rebuildMenuBar()
         installMainWindow(model: model)
 
+        installSystemObservers()
         model.start()
     }
 
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ notification: Notification) {
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        systemStateTask?.cancel()
         model?.flushNowSync()
+    }
+
+    private func installSystemObservers() {
+        let center = NSWorkspace.shared.notificationCenter
+        center.addObserver(self, selector: #selector(systemWillSleep(_:)), name: NSWorkspace.willSleepNotification, object: nil)
+        center.addObserver(self, selector: #selector(systemDidWake(_:)), name: NSWorkspace.didWakeNotification, object: nil)
+        center.addObserver(self, selector: #selector(sessionDidResign(_:)), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(sessionDidBecome(_:)), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        // Seed the public console-session state before the backend starts.
+        // The snapshot can be absent (e.g. a headless launch); unknown
+        // remains unknown rather than suppressing reminders indefinitely.
+        if let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+           let onConsole = session[kCGSessionOnConsoleKey as String] as? Bool {
+            sessionInactive = !onConsole
+        }
+    }
+
+    @objc private func systemWillSleep(_ note: Notification) { systemSleeping = true; syncSystemState() }
+    @objc private func systemDidWake(_ note: Notification) { systemSleeping = false; syncSystemState() }
+    @objc private func sessionDidResign(_ note: Notification) { sessionInactive = true; syncSystemState() }
+    @objc private func sessionDidBecome(_ note: Notification) { sessionInactive = false; syncSystemState() }
+
+    private func syncSystemState() {
+        if systemInactive {
+            companion?.hide()
+            microController?.tuckAway()
+        }
+        guard let model, model.ready else { return }
+        systemStateRevision += 1
+        // Serialize RPCs; a wake must not overtake an in-flight sleep.
+        guard systemStateTask == nil else { return }
+        systemStateTask = Task { [weak self] in
+            guard let self else { return }
+            defer { self.systemStateTask = nil }
+            var retryDelay: UInt64 = 1_000_000_000
+            while !Task.isCancelled {
+                let revision = self.systemStateRevision
+                let inactive = self.systemInactive
+                guard let api = self.model?.api() else { return }
+                do {
+                    try await api.set_system_inactive(enabled: inactive)
+                } catch {
+                    // Retry transient transport failures without a hot loop.
+                    // Read the newest desired state on each attempt.
+                    do { try await Task.sleep(nanoseconds: retryDelay) }
+                    catch { return }
+                    retryDelay = min(retryDelay * 2, 30_000_000_000)
+                    continue
+                }
+                retryDelay = 1_000_000_000
+                if revision == self.systemStateRevision {
+                    self.syncCuePresentation()
+                    return
+                }
+            }
+        }
     }
 
     // MARK: launch
@@ -211,7 +276,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.popupCompanionMenu(at: rect, avoiding: surface)
         }
         syncCompanionConfig()
-        companion?.showIdle()
+        if systemInactive { companion?.hide() } else { companion?.showIdle() }
+        syncSystemState()
         if ProcessInfo.processInfo.environment["MOVEBIT_ACCEPTANCE"] == "1" {
             showMainWindow()
             return
@@ -451,6 +517,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// (pause / focus / quiet hours) tuck the invitation away.
     private func syncCuePresentation() {
         guard let model else { return }
+        if systemInactive {
+            companion?.hide()
+            return
+        }
         let suspended = model.isPaused || model.quiet
         let words = model.pendingCues
             .flatMap { $0.kinds.map { $0.rawValue } }
@@ -570,7 +640,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleHealthCue(_ cue: HealthCue) {
-        guard let model else { return }
+        guard let model, !systemInactive else { return }
 
         if cue.delivery == .character {
             // Character cues (water, move, eye rest, including merged kinds)
