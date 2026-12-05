@@ -1375,6 +1375,10 @@ final class CompanionController: NSObject {
             }
             dragStart = nil
             dragOrigin = nil
+            // A press can end without a button action (e.g. releasing outside
+            // the character). Resume quiet eligibility even in that case.
+            // A subsequent pat/menu action cancels this task as usual.
+            startAmbientIfEligible()
             return event
         default:
             return event
