@@ -18,7 +18,7 @@ function fixture(entry='index.html', overrides={}) {
   w.HTMLElement.prototype.releasePointerCapture=function(){};
   w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
   w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');this.dispatchEvent(new w.Event('close'));};
-  const clock=FakeTimers.withGlobal(w).install({now:new Date('2026-11-20T10:00:00Z'),toFake:['Date','setTimeout','clearTimeout','setInterval','clearInterval']});
+  const clock=FakeTimers.withGlobal(w).install({now:new Date('2026-11-20T10:00:00Z'),toFake:['Date','setTimeout','clearTimeout','setInterval','clearInterval','performance']});
   const storageKey=entry.endsWith('empty.html')?'movebit-polish-empty-v2':'movebit-polish-v2';
   if(Object.keys(overrides).length)w.localStorage.setItem(storageKey,JSON.stringify(overrides));
   const script=d.querySelector('script[src]').getAttribute('src');
@@ -36,7 +36,7 @@ function fixture(entry='index.html', overrides={}) {
 }
 async function withFixture(run,entry,overrides){const f=fixture(entry,overrides);try{await run(f);assert.deepEqual(f.errors,[],'Runtime errors');}finally{f.close();}}
 for(const entry of ['index.html','prototype/desktop.html','prototype/main.html','prototype/empty.html','prototype/micro.html','prototype/tray.html','prototype/onboarding.html'])test('entry starts: '+entry,()=>withFixture(f=>{assert.ok(f.q('main'));assert.ok(f.d.querySelector('[data-action="pet"],.welcome-window'));},entry));
-test('pat is playful and never completes reminders',()=>withFixture(f=>{let previous=null;for(let i=0;i<12;i++){f.action('pet');const next=f.q('.pet-character').dataset.expression;assert.ok(['happy','wink','peek'].includes(next));if(i===0)assert.equal(next,'happy');else assert.notEqual(next,previous);previous=next;}assert.equal(f.state(),null);f.clock.tick(2300);assert.equal(f.q('.pet-character').dataset.chat,'false');}));
+test('pat is playful and never completes reminders',()=>withFixture(f=>{let previous=null;for(let i=0;i<12;i++){if(i)f.clock.tick(650);f.action('pet');const next=f.q('.pet-character').dataset.expression;assert.ok(['happy','wink','peek'].includes(next));if(i===0)assert.equal(next,'happy');else assert.notEqual(next,previous);previous=next;}assert.equal(f.state(),null);f.clock.tick(2300);assert.equal(f.q('.pet-character').dataset.chat,'false');}));
 test('idle motion is silent and preserves pet identity and history',()=>withFixture(f=>{f.w.Math.random=()=>0.75;const b=f.q('[data-action=pet]');const pet=f.q('.pet-desktop');for(let i=0;i<120&&!pet.dataset.ambient;i++)f.clock.tick(100);assert.equal(pet.dataset.ambient,'fin');assert.equal(pet.dataset.chat,'false');assert.equal(f.q('[data-action=pet]'),b);f.clock.tick(650);assert.equal(pet.dataset.ambient,undefined);assert.equal(f.state().pending.length,0);},'prototype/desktop.html',{pending:[],focus:false}));
 test('pat interrupts idle motion without completing anything',()=>withFixture(f=>{f.w.Math.random=()=>0.9;const pet=f.q('.pet-desktop');for(let i=0;i<120&&!pet.dataset.ambient;i++)f.clock.tick(100);assert.equal(pet.dataset.ambient,'solo-fin');f.action('pet');assert.equal(pet.dataset.ambient,undefined);assert.equal(pet.dataset.expression,'happy');assert.equal(f.state().pending.length,0);f.clock.tick(700);assert.equal(pet.dataset.expression,'happy');},'prototype/desktop.html',{pending:[],focus:false}));
 test('long-idle stretch respects threshold and cooldown',()=>withFixture(f=>{
@@ -79,6 +79,13 @@ test('rare yawn respects quiet threshold and does not repeat within cooldown',()
  assert.equal(f.state().pending.length,0);
 },'prototype/desktop.html',{pending:[],focus:false,minutes:1,sitting:0}));
 test('Focus suppresses autonomous motion',()=>withFixture(f=>{f.clock.tick(13000);assert.equal(f.q('.pet-desktop').dataset.ambient,undefined);},'prototype/desktop.html',{pending:[],focus:true}));
+test('rapid pats do not restart the current reaction',()=>withFixture(f=>{
+ f.action('pet');const pet=f.q('.pet-character');
+ assert.equal(pet.dataset.expression,'happy');
+ for(let i=0;i<5;i++){f.clock.tick(100);f.action('pet');assert.equal(pet.dataset.expression,'happy');}
+ f.clock.tick(150);f.action('pet');assert.notEqual(pet.dataset.expression,'happy');
+ assert.equal(f.state(),null);
+}));
 test('pointer drag and release do not complete or pat',()=>withFixture(f=>{f.geometry();const b=f.q('[data-action=pet]');f.pointer(b,'pointerdown',1000,600);f.pointer(b,'pointermove',900,500);f.pointer(b,'pointerup',900,500);b.click();assert.equal(f.q('.pet-character').dataset.expression,'landed');assert.equal(f.state(),null);assert.notEqual(f.q('.resident-companion').style.translate,'0px 0px');}));
 test('drag pose survives a preceding pat timeout',()=>withFixture(f=>{f.action('pet');f.geometry();const b=f.q('[data-action=pet]');f.pointer(b,'pointerdown',1000,600);f.pointer(b,'pointermove',950,550);f.clock.tick(2500);assert.equal(f.q('.pet-character').dataset.expression,'held');f.pointer(b,'pointerup',950,550);}));
 test('minute refresh does not detach a captured drag target',()=>withFixture(f=>{f.clock.tick(59000);f.geometry();const b=f.q('[data-action=pet]');f.pointer(b,'pointerdown',1000,600);f.pointer(b,'pointermove',950,550);f.clock.tick(1500);assert.equal(b.isConnected,true);f.pointer(b,'pointerup',950,550);assert.equal(f.q('.pet-character').dataset.expression,'landed');}));

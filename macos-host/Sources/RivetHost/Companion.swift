@@ -981,12 +981,18 @@ final class CompanionController: NSObject {
     /// immediate repeats. Memory is ephemeral; petting never alters cues.
     func reactPat() {
         let now = ContinuousClock().now
-        let fresh = lastPatAt.map { $0.duration(to: now) >= .seconds(60) } ?? true
+        let elapsed = lastPatAt.map { $0.duration(to: now) }
+        // Do not restart a gesture faster than its short response envelope.
+        if let elapsed, elapsed < .milliseconds(650) { return }
+        let fresh = elapsed.map { $0 >= .seconds(60) } ?? true
         let selected: MubiExpression
         if fresh {
             selected = .happy
         } else {
-            let pool: [MubiExpression] = [.happy, .happy, .happy, .wink, .wink, .peek, .peek]
+            let close = elapsed.map { $0 < .seconds(5) } ?? false
+            let pool: [MubiExpression] = close
+                ? [.happy, .happy, .happy, .wink, .wink, .wink, .wink, .peek]
+                : [.happy, .happy, .happy, .wink, .wink, .peek, .peek]
             selected = pool.filter { $0 != lastPatExpression }.randomElement() ?? .happy
         }
         lastPatAt = now

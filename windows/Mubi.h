@@ -1820,11 +1820,15 @@ struct MubiCompanion {
     // Reaction is independent of the pending reminder and its lifetime.
     if (hwnd == nullptr) return;
     auto const now = ::GetTickCount64();
+    if (last_pat_expression_ != 0 && now - last_pat_at_ < 650) return;
     if (last_pat_expression_ == 0 || now - last_pat_at_ >= 60000) {
       pat_expression = 1;
     } else {
       std::vector<int> candidates;
-      for (int choice : {1, 1, 1, 2, 2, 3, 3})
+      bool const close = now - last_pat_at_ < 5000;
+      auto const pool = close ? std::vector<int>{1, 1, 1, 2, 2, 2, 2, 3}
+                              : std::vector<int>{1, 1, 1, 2, 2, 3, 3};
+      for (int choice : pool)
         if (choice != last_pat_expression_) candidates.push_back(choice);
       std::uniform_int_distribution<size_t> pick(0, candidates.size() - 1);
       pat_expression = candidates[pick(pat_random_)];
