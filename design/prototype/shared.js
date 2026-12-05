@@ -298,7 +298,7 @@ app.addEventListener('keydown',e=>{
  const menu=app.querySelector('.resident-menu');
  if(menu&&menu.contains(document.activeElement)&&!app.querySelector('dialog[open]')&&['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();const items=[...menu.querySelectorAll('button:not(:disabled)')],index=items.indexOf(document.activeElement);let next=e.key==='Home'?0:e.key==='End'?items.length-1:(index+(e.key==='ArrowDown'?1:-1)+items.length)%items.length;items[next]?.focus();return;}
  if(e.target.matches('[data-action=pet]')&&['Enter',' '].includes(e.key))justDragged=false;
- if(e.target.matches('[data-action=pet]')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();const resident=e.target.closest('.resident-companion'),area=app.querySelector('.desktop-layout'),r=resident.getBoundingClientRect(),a=area.getBoundingClientRect();let dx=e.key==='ArrowLeft'?-8:e.key==='ArrowRight'?8:0,dy=e.key==='ArrowUp'?-8:e.key==='ArrowDown'?8:0;dx=Math.max(a.left+8-r.left,Math.min(a.right-8-r.right,dx));dy=Math.max(a.top+8-r.top,Math.min(a.bottom-8-r.bottom,dy));petX+=dx;petY+=dy;resident.style.translate=`${petX}px ${petY}px`;justDragged=false;}
+ if(e.target.matches('[data-action=pet]')&&['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();stopAmbient();ambientSince=null;lastStretchAt=null;lastYawnAt=null;const resident=e.target.closest('.resident-companion'),area=app.querySelector('.desktop-layout'),r=resident.getBoundingClientRect(),a=area.getBoundingClientRect();let dx=e.key==='ArrowLeft'?-8:e.key==='ArrowRight'?8:0,dy=e.key==='ArrowUp'?-8:e.key==='ArrowDown'?8:0;dx=Math.max(a.left+8-r.left,Math.min(a.right-8-r.right,dx));dy=Math.max(a.top+8-r.top,Math.min(a.bottom-8-r.bottom,dy));petX+=dx;petY+=dy;resident.style.translate=`${petX}px ${petY}px`;justDragged=false;}
  if(e.key==='Escape'&&!app.querySelector('dialog[open]')&&current!=='desktop'){e.preventDefault();if(current==='tray')closeMenu();else navigate('desktop');}
 });
 window.addEventListener('resize',()=>{petX=0;petY=0;const resident=app.querySelector('.resident-companion');if(resident)resident.style.translate='0px 0px';});
@@ -322,7 +322,7 @@ function scheduleAmbient(){
  if(document.hidden||sessionEnded||ambientMotion.matches){ambientSince=null;lastStretchAt=null;lastYawnAt=null;return;}
  ambientTimer=setTimeout(()=>{
   if(ambientEligible()){
-   const now=Date.now();if(ambientSince===null)ambientSince=now;
+   const now=performance.now();if(ambientSince===null)ambientSince=now;
    const node=app.querySelector('.pet-desktop[data-expression="waiting"]');
    if(node){
     const choice=Math.floor(Math.random()*12);
