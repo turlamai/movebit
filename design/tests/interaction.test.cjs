@@ -78,6 +78,22 @@ test('rare yawn respects quiet threshold and does not repeat within cooldown',()
  while(f.clock.now<first+359000){f.clock.tick(100);assert.notEqual(action(),'yawn');}
  assert.equal(f.state().pending.length,0);
 },'prototype/desktop.html',{pending:[],focus:false,minutes:1,sitting:0}));
+test('keyboard placement interrupts a running idle gesture without a health response',()=>withFixture(f=>{
+ f.geometry();f.w.Math.random=()=>0.9;
+ for(let i=0;i<120&&!f.q('.pet-desktop').dataset.ambient;i++)f.clock.tick(100);
+ assert.equal(f.q('.pet-desktop').dataset.ambient,'solo-fin');
+ const b=f.q('[data-action=pet]');b.focus();f.key(b,'ArrowLeft');
+ assert.equal(f.q('.pet-desktop').dataset.ambient,undefined);
+ assert.equal(f.q('[data-action=pet]'),b);
+ assert.equal(f.state().pending.length,0);
+ assert.equal(f.q('.pet-desktop').dataset.chat,'false');
+},'prototype/desktop.html',{pending:[],focus:false}));
+test('wall clock adjustment cannot make long idle actions immediately eligible',()=>withFixture(f=>{
+ f.w.Math.random=()=>0;
+ f.clock.tick(13000);
+ f.clock.setSystemTime(f.clock.now+3600000);
+ for(let i=0;i<300;i++){f.clock.tick(100);assert.ok(!['stretch','yawn'].includes(f.q('.pet-desktop').dataset.ambient));}
+},'prototype/desktop.html',{pending:[],focus:false,minutes:1,sitting:0}));
 test('Focus suppresses autonomous motion',()=>withFixture(f=>{f.clock.tick(13000);assert.equal(f.q('.pet-desktop').dataset.ambient,undefined);},'prototype/desktop.html',{pending:[],focus:true}));
 test('rapid pats do not restart the current reaction',()=>withFixture(f=>{
  f.action('pet');const pet=f.q('.pet-character');
