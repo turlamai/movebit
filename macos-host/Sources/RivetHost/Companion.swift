@@ -919,7 +919,8 @@ final class CompanionController: NSObject {
     // non-Sendable monitor state from a nonisolated deinit.
     deinit {
         NotificationCenter.default.removeObserver(self)
-        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        // The selector-based workspace observer is zeroing-weak on supported
+        // macOS versions; do not access main-actor workspace state in deinit.
     }
 
     // MARK: presentation
