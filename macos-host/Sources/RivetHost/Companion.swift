@@ -250,6 +250,7 @@ final class CompanionPresentation: ObservableObject {
     @Published var soloFin = false
     @Published var idleTilt: Double = 0
     @Published var idleStretch: CGFloat = 0
+    @Published var idleYawn = false
     @Published var dragTilt: CGFloat = 0
     @Published var keyboardFocusVisible = false
     /// Body height in logical units (the shipped M size, 78).
@@ -421,7 +422,7 @@ struct MubiCharacterView: View {
                 openEye(at: MubiArt.eyeLeft)
                 openEye(at: MubiArt.eyeRight)
             default:
-                if presentation.idleBlink && !systemReduceMotion {
+                if (presentation.idleBlink || presentation.idleYawn) && !systemReduceMotion {
                     restingEyes
                 } else {
                     openEye(at: MubiArt.eyeLeft)
@@ -429,7 +430,11 @@ struct MubiCharacterView: View {
                 }
             }
             blushMarks
-            if expression.isSmiling {
+            if presentation.idleYawn && !systemReduceMotion && expression == .waiting {
+                Ellipse().fill(MubiArt.ink)
+                    .frame(width: 6 * scale, height: 8 * scale)
+                    .offset(y: 8 * scale)
+            } else if expression.isSmiling {
                 MubiShape(d: MubiArt.mouthSmile)
                     .stroke(MubiArt.ink,
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
@@ -841,6 +846,7 @@ final class CompanionController: NSObject {
     private var ambientTask: Task<Void, Never>?
     private var ambientSince: ContinuousClock.Instant?
     private var lastStretchAt: ContinuousClock.Instant?
+    private var lastYawnAt: ContinuousClock.Instant?
 
     // One short approach per real due cue is GONE with the 2026-11-15
     // contract: the invitation waits attached to the pet. No roaming timer.
@@ -1092,6 +1098,8 @@ final class CompanionController: NSObject {
         ambientTask = nil
         ambientSince = nil
         lastStretchAt = nil
+        lastYawnAt = nil
+        presentation.idleYawn = false
         presentation.idleStretch = 0
         presentation.idleBlink = false
         presentation.finAngle = 0
@@ -1113,7 +1121,18 @@ final class CompanionController: NSObject {
                 let stretchReady = (self.ambientSince.map { $0.duration(to: now) >= .seconds(180) } ?? false) &&
                     (self.lastStretchAt.map { $0.duration(to: now) >= .seconds(240) } ?? true)
                 let choice = Int.random(in: 0..<12)
-                if stretchReady && Int.random(in: 0..<6) == 0 {
+                let yawnReady = (self.ambientSince.map { $0.duration(to: now) >= .seconds(480) } ?? false) &&
+                    (self.lastYawnAt.map { $0.duration(to: now) >= .seconds(360) } ?? true) &&
+                    (self.lastStretchAt.map { $0.duration(to: now) >= .seconds(30) } ?? true)
+                if yawnReady && Int.random(in: 0..<10) == 0 {
+                    self.lastYawnAt = now
+                    self.presentation.idleYawn = true
+                    do { try await Task.sleep(nanoseconds: 900_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    self.presentation.idleYawn = false
+                    guard self.ambientEligible else { self.stopAmbient(); return }
+                } else if stretchReady && Int.random(in: 0..<6) == 0 &&
+                    (self.lastYawnAt.map { $0.duration(to: now) >= .seconds(30) } ?? true) {
                     self.lastStretchAt = now
                     withAnimation(.easeInOut(duration: 0.45)) { self.presentation.idleStretch = 0.06 }
                     do { try await Task.sleep(nanoseconds: 550_000_000) } catch { return }

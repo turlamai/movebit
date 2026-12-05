@@ -151,3 +151,10 @@ body { text-autospace: normal; line-break: strict; }
 .pet-character[data-ambient=stretch] .mubi-figure{animation:ambient-stretch 1000ms ease-in-out 1}
 @keyframes ambient-stretch{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.06)}}
 @media(prefers-reduced-motion:reduce){.pet-character[data-ambient=stretch] .mubi-figure{animation:none!important}}
+
+.ambient-yawn-mouth{display:none}
+.pet-character[data-ambient=yawn] .mubi-face>g:first-child ellipse{transform-box:fill-box;transform-origin:center;animation:ambient-yawn-eyes 900ms ease-in-out 1}
+.pet-character[data-ambient=yawn] .mubi-face>path{opacity:0}
+.pet-character[data-ambient=yawn] .ambient-yawn-mouth{display:block}
+@keyframes ambient-yawn-eyes{0%,100%{transform:scaleY(1)}20%,80%{transform:scaleY(.12)}}
+@media(prefers-reduced-motion:reduce){.pet-character[data-ambient=yawn] .mubi-face>g:first-child ellipse{animation:none!important}.pet-character[data-ambient=yawn] .mubi-face>path{opacity:1}.pet-character[data-ambient=yawn] .ambient-yawn-mouth{display:none}}
