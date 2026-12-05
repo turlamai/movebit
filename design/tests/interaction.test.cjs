@@ -94,6 +94,16 @@ test('wall clock adjustment cannot make long idle actions immediately eligible',
  f.clock.setSystemTime(f.clock.now+3600000);
  for(let i=0;i<300;i++){f.clock.tick(100);assert.ok(!['stretch','yawn'].includes(f.q('.pet-desktop').dataset.ambient));}
 },'prototype/desktop.html',{pending:[],focus:false,minutes:1,sitting:0}));
+test('new scheduled cue supersedes a recent pat without recording completion',()=>withFixture(f=>{
+ f.clock.tick(59000);f.action('pet');
+ assert.equal(f.q('.pet-desktop').dataset.expression,'happy');
+ f.clock.tick(1100);
+ assert.equal(f.q('.pet-desktop').dataset.expression,'eyes');
+ assert.equal(f.q('.pet-desktop').dataset.chat,'false');
+ assert.equal(f.q('.resident-invitation').hidden,false);
+ assert.deepEqual(f.state().pending,[2]);
+ assert.deepEqual(f.state().done,[0,0,0]);
+},'prototype/desktop.html',{pending:[],focus:false,minutes:19,sitting:0,done:[0,0,0]}));
 test('Focus suppresses autonomous motion',()=>withFixture(f=>{f.clock.tick(13000);assert.equal(f.q('.pet-desktop').dataset.ambient,undefined);},'prototype/desktop.html',{pending:[],focus:true}));
 test('rapid pats do not restart the current reaction',()=>withFixture(f=>{
  f.action('pet');const pet=f.q('.pet-character');
