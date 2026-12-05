@@ -927,16 +927,22 @@ final class CompanionController: NSObject {
     /// expression derives from the invitation's kinds unless a short mood
     /// (held/done/...) is playing.
     func update(invitation: CompanionInvitation?, suspended: Bool) {
-        self.suspended = suspended
-        presentation.invitation = (suspended || invitation?.kinds.isEmpty != false)
+        let nextInvitation = (suspended || invitation?.kinds.isEmpty != false)
             ? nil : invitation
+        let becameSuspended = suspended && !self.suspended
+        let newCue = nextInvitation != nil && nextInvitation != presentation.invitation
+        self.suspended = suspended
+        presentation.invitation = nextInvitation
+        if becameSuspended || newCue { cancelPatMood() }
         settleBaseExpression()
         ensurePresented()
     }
 
     func setSuspended(_ enabled: Bool) {
+        let becameSuspended = enabled && !suspended
         suspended = enabled
         if enabled { presentation.invitation = nil }
+        if becameSuspended { cancelPatMood() }
         settleBaseExpression()
         ensurePresented()
     }
@@ -1005,7 +1011,22 @@ final class CompanionController: NSObject {
         react(.done)
     }
 
+    /// An incoming invitation or system suspension outranks an old pat.
+    /// Do not cancel a drag or a deliberate health acknowledgment.
+    private func cancelPatMood() {
+        switch presentation.expression {
+        case .happy, .wink, .peek:
+            moodResetTask?.cancel()
+            moodResetTask = nil
+            presentation.chat = false
+            presentation.expression = baseExpression
+        default:
+            break
+        }
+    }
+
     func hide() {
+        cancelPatMood()
         stopAmbient()
         proximityTask?.cancel()
         proximityTask = nil
