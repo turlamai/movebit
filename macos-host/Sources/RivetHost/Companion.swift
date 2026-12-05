@@ -896,6 +896,21 @@ final class CompanionController: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(moveCommandArrived(_:)),
             name: .companionMoveCommand, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(accessibilityOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil)
+    }
+
+    @objc private func accessibilityOptionsChanged(_ note: Notification) {
+        // A preference change is not a new health event. Stop immediately
+        // when motion is disabled and restart a fresh quiet interval when
+        // it is enabled, without ordering a hidden panel back on screen.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            stopAmbient()
+        } else {
+            startAmbientIfEligible()
+        }
     }
 
     // The controller lives for the process lifetime (owned by the app
@@ -904,6 +919,7 @@ final class CompanionController: NSObject {
     // non-Sendable monitor state from a nonisolated deinit.
     deinit {
         NotificationCenter.default.removeObserver(self)
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
     }
 
     // MARK: presentation
