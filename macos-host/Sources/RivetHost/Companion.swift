@@ -393,8 +393,13 @@ struct MubiCharacterView: View {
             switch expression {
             case .eyes, .focus, .sleep, .later:
                 restingEyes
-            case .happy, .done, .hello, .move, .landed, .water:
+            case .happy, .done, .move, .landed:
                 smilingEyes
+            case .hello:
+                openEye(at: MubiArt.eyeLeft, rx: 3.5, ry: 4.5)
+                openEye(at: MubiArt.eyeRight, rx: 3.5, ry: 4.5)
+            case .water:
+                restingEyes
             case .wink:
                 MubiShape(d: MubiArt.eyeClosedLeft)
                     .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
@@ -415,7 +420,7 @@ struct MubiCharacterView: View {
 
             }
             blushMarks
-            if expression.isSmiling {
+            if expression.isSmiling && expression != .water {
                 MubiShape(d: MubiArt.mouthSmile)
                     .stroke(MubiArt.ink,
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
@@ -431,6 +436,11 @@ struct MubiCharacterView: View {
     private func openEye(at center: CGPoint, rx: CGFloat = 3, ry: CGFloat = 4) -> some View {
         Ellipse().fill(MubiArt.ink)
             .frame(width: rx * 2 * scale, height: ry * 2 * scale)
+            .overlay(alignment: .topLeading) {
+                Circle().fill(Color.white.opacity(0.85))
+                    .frame(width: 1.7 * scale, height: 1.7 * scale)
+                    .padding(1.1 * scale)
+            }
             .offset(x: (center.x - 60) * scale, y: (center.y - 70) * scale)
     }
 
