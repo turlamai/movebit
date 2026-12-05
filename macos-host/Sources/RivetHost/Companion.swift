@@ -281,6 +281,8 @@ struct MubiCharacterView: View {
     @State var blinking = false
     @State var landedSquish = false
     @State var nod = false
+    @State var reactionFin: Double = 0
+    @State var reactionTilt: Double = 0
     @FocusState var petFocused: Bool
 
     private var dark: Bool { scheme == .dark }
@@ -301,7 +303,7 @@ struct MubiCharacterView: View {
         .onChange(of: expression) { newValue in playExpressionAnimation(newValue) }
         .onAppear { playExpressionAnimation(expression) }
         .onChange(of: systemReduceMotion) { _ in playExpressionAnimation(expression) }
-        .onDisappear { animationGeneration &+= 1; hop = false; landedSquish = false; nod = false }
+        .onDisappear { animationGeneration &+= 1; hop = false; landedSquish = false; nod = false; reactionFin = 0; reactionTilt = 0 }
     }
 
     /// The pet surface: Tab-focusable, Enter/Space = pat, arrows move the
@@ -347,11 +349,11 @@ struct MubiCharacterView: View {
                 MubiShape(d: MubiArt.finLeft).fill(MubiArt.fin)
                 MubiShape(d: MubiArt.finShade).fill(MubiArt.shadow.opacity(0.35))
             }
-            .rotationEffect(.degrees(systemReduceMotion ? 0 : presentation.finAngle),
+            .rotationEffect(.degrees(systemReduceMotion ? 0 : presentation.finAngle + reactionFin),
                             anchor: UnitPoint(x: 48.0 / 120, y: 24.0 / 140))
             MubiShape(d: MubiArt.finRight)
                 .fill(MubiArt.fin)
-                .rotationEffect(.degrees(systemReduceMotion ? 0 : (presentation.soloFin ? 0 : -presentation.finAngle * 0.55)),
+                .rotationEffect(.degrees(systemReduceMotion ? 0 : (presentation.soloFin ? 0 : -presentation.finAngle * 0.55) - reactionFin * 0.55),
                                 anchor: UnitPoint(x: 71.0 / 120, y: 24.0 / 140))
             // Body with volume gradient. Dark never inverts the character
             // (2026-11-15 contract); only the rim light softens (#56 §2).
@@ -392,7 +394,7 @@ struct MubiCharacterView: View {
         .scaleEffect(x: landedSquish ? 1.06 : 1,
                      y: landedSquish ? 0.94 : 1, anchor: .bottom)
         .offset(y: nod ? 1.5 : 0)
-        .rotationEffect(.degrees(presentation.dragTilt + (systemReduceMotion ? 0 : presentation.idleTilt)), anchor: .bottom)
+        .rotationEffect(.degrees(Double(presentation.dragTilt) + (systemReduceMotion ? 0 : presentation.idleTilt + reactionTilt)), anchor: .bottom)
     }
 
     @ViewBuilder private var face: some View {
@@ -573,9 +575,24 @@ struct MubiCharacterView: View {
         hop = false
         landedSquish = false
         nod = false
+        reactionFin = 0
+        reactionTilt = 0
         let motionAllowed = !systemReduceMotion
         guard motionAllowed else { return }
         switch value {
+        case .happy, .wink, .peek:
+            let angle = value == .happy ? 8.0 : value == .wink ? 5.0 : 0.0
+            withAnimation(.easeInOut(duration: 0.22)) {
+                reactionFin = angle
+                reactionTilt = value == .peek ? 4 : 0
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26) {
+                guard generation == animationGeneration, !systemReduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.28)) {
+                    reactionFin = 0
+                    reactionTilt = 0
+                }
+            }
         case .done:
             withAnimation(.easeOut(duration: 0.36)) { hop = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) {

@@ -131,3 +131,9 @@ body { text-autospace: normal; line-break: strict; }
 .pet-character[data-ambient=tilt] .mubi-figure{animation:ambient-tilt 650ms ease-in-out 1}
 @keyframes ambient-tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
 @media(prefers-reduced-motion:reduce){.pet-character[data-ambient] .mubi-figure{animation:none!important}}
+
+/* Match native interaction gestures: smile + fin sway, wink + one fin. */
+.pet-character[data-expression=happy] .mubi-ear path:first-child,.pet-character[data-expression=wink] .mubi-ear path:first-child{transform-origin:48px 24px;animation:ambient-fin-left 540ms ease-in-out 1}
+.pet-character[data-expression=happy] .mubi-ear path:last-child{transform-origin:71px 24px;animation:ambient-fin-right 540ms ease-in-out 1}
+.pet-character[data-expression=wink] .mubi-ear{animation:none}
+@media(prefers-reduced-motion:reduce){.pet-character[data-expression] .mubi-ear path{animation:none!important}}

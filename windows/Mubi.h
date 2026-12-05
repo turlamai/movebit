@@ -1092,7 +1092,7 @@ struct MubiCompanion {
         closed_arc("M 57.5 77 C 59 78.4, 61 78.4, 62.5 77");
       }
       // Gentle cheek color; no pleading tears for ordinary companionship.
-      Gdiplus::SolidBrush blush(argb(smiling ? 100 : 48, "#E8A99D"));
+      Gdiplus::SolidBrush blush(argb((smiling || pat_expression == 1 || pat_expression == 2) ? 100 : 48, "#E8A99D"));
       graphics.FillEllipse(&blush, 29.0f, 73.5f, 14.0f, 7.0f);
       graphics.FillEllipse(&blush, 78.0f, 73.5f, 14.0f, 7.0f);
 
@@ -1818,6 +1818,11 @@ struct MubiCompanion {
     last_pat_at_ = now;
     StopPlay();
     Render(anim_state, current_message);
+    BOOL allowed = TRUE;
+    if (!quiet && motion != "still" &&
+        !(::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed)) {
+      StartAct(pat_expression == 3 ? 8 : pat_expression == 2 ? 7 : 6, attending);
+    }
     if (!pat_timer) {
       pat_timer = make_timer(std::chrono::milliseconds(4000), false, [this] {
         pat_expression = 0;
@@ -1843,7 +1848,7 @@ struct MubiCompanion {
                              [this] {
         if (hwnd == nullptr) { StopPlay(); return; }
         BOOL allowed = TRUE;
-        if (quiet || motion == "still" || attending || press_active || dragging || menu_tracking ||
+        if (quiet || motion == "still" || (attending && !pat_expression) || press_active || dragging || menu_tracking ||
             (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed)) {
           StopPlay();
           Render(anim_state, current_message);
@@ -1866,7 +1871,7 @@ struct MubiCompanion {
 
   void SchedulePlay(bool attending) {
     if (play_timer) play_timer.Stop();
-    if (hwnd == nullptr || motion == "still" || quiet || attending || anim_state != MubiState::Idle) return;
+    if (hwnd == nullptr || motion == "still" || quiet || attending || pat_expression || anim_state != MubiState::Idle) return;
     BOOL client_animation_enabled = TRUE;
     if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
                                 &client_animation_enabled, 0) &&
