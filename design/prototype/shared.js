@@ -35,8 +35,8 @@ function petState(){
  return 'waiting';
 }
 const petWords={landed:'站稳啦，就在这里陪你。',waiting:'你忙你的，我在。',hello:'你好呀，很高兴见到你。',water:'给自己，也添一点水。',move:'走两步？我陪你。',eyes:'看看远处，让眼睛透口气。',done:'这次休息，我记住啦。',later:'好呀，待会儿再见。',focus:'专心吧，我会小小声。',sleep:'休息一下，我也眯一会儿。',happy:'嘿嘿，被你发现啦。',wink:'收到一个摸摸，回你一个眨眼。',peek:'在呢，刚才偷偷看了你一眼。',held:'慢一点，我的叶子要飞啦。'};
-function updatePets(){for(const node of app.querySelectorAll('.pet-character')){const expression=petState();node.dataset.chat=String(Date.now()<moodUntil);if(node.dataset.expression===expression)return;node.dataset.expression=expression;node.querySelector('.pet-art').innerHTML=petArt(expression);const caption=node.querySelector('.pet-caption');if(caption)caption.textContent=english()?translate(petWords[expression]):petWords[expression];} }
-function reactPet(expression){mood=expression;moodUntil=Date.now()+2200;updatePets();clearTimeout(petReset);petReset=setTimeout(()=>{mood='waiting';moodUntil=0;updatePets();},2200);}
+function updatePets(){stopAmbient();for(const node of app.querySelectorAll('.pet-character')){const expression=petState();node.dataset.chat=String(Date.now()<moodUntil);if(node.dataset.expression===expression)return;node.dataset.expression=expression;node.querySelector('.pet-art').innerHTML=petArt(expression);const caption=node.querySelector('.pet-caption');if(caption)caption.textContent=english()?translate(petWords[expression]):petWords[expression];} }
+function reactPet(expression){stopAmbient();mood=expression;moodUntil=Date.now()+2200;updatePets();clearTimeout(petReset);petReset=setTimeout(()=>{mood='waiting';moodUntil=0;updatePets();},2200);}
 
 let message='',mood='waiting',period=7,chartDay=null,microMode='invite',duration=20,remaining=20,deadline=0,timer=null,dragPoint=null,justDragged=false,petX=0,returnFocus=null;
 const tr={ '设置与统计':'Settings & activity','运行中':'Running','已暂停':'Paused','专注中':'Focused','恢复提醒':'Resume reminders','暂停 1 小时':'Pause for 1 hour','开启专注':'Start focus','结束专注':'End focus','稍后再说':'Remind me later','隐藏这次':'Hide this invitation','做到了':'Done','逐项确认':'Confirm individually','开始':'Start','做好了':'Done','停止计时':'Stop timer','重新开始':'Start again','休息一下':'Take a break','提醒设置':'Reminder settings','历史与洞察':'History & insights','关于 MoveBit':'About MoveBit','提示音':'Reminder sound','免打扰时段':'Quiet hours','开机自启':'Launch at login','语言':'Language','跟随系统':'System default','中文':'简体中文','今日活跃':'Active today','最近 7 天':'Last 7 days','最近 30 天':'Last 30 days','7 天':'7 days','30 天':'30 days','检查更新':'Check for updates','更多操作':'More actions','隐藏':'Hide','全部完成':'Complete all','确认所选':'Confirm selected','取消':'Cancel','关闭':'Close','起身':'Move','喝水':'Water','护眼':'Eyes','2 分钟拉伸':'2-minute stretch','20 秒护眼':'20-second eye break','复位沐比':'Reset Mubi position','退出 MoveBit':'Quit MoveBit','数据位置':'Data location','问题反馈':'Feedback','官网':'Website','当前连续活跃':'Current active session','今日最长连续':'Longest session today','近 30 天最长连续':'Longest in 30 days','近 30 天活跃日均':'Daily average in 30 days','暂无记录':'No records yet','不计完成':'Not marked as done','从':'From','到':'To'};
@@ -267,7 +267,7 @@ function rememberScroll(){const scroll=app.querySelector('#utilityScroll');if(sc
 function restoreMenuFocus(){(app.querySelector(menuTrigger)||app.querySelector('[data-action=pet]'))?.focus({preventScroll:true});}
 function closeMenu(){if(current!=='tray')return;rememberScroll();current=menuOrigin;render();restoreMenuFocus();}
 
-function render(){if(dragPoint||app.querySelector('dialog[open]')){renderPending=true;return;}renderPending=false;rememberScroll();const detail=app.querySelector('.resident-invitation details');if(detail)reminderDraft={open:detail.open,checked:Object.fromEntries([...detail.querySelectorAll('input[name=complete]')].map(el=>[el.value,el.checked]))};if(current!=='desktop'){petX=0;petY=0;}const activeAction=app.contains(document.activeElement)?document.activeElement.dataset.action:null;const opened=[...app.querySelectorAll('details[open][data-detail]')].map(d=>d.dataset.detail);const labels={main:'设置与统计',empty:'设置与统计',desktop:'桌面提醒',tray:'托盘',micro:'休息一下',onboarding:'初次见面'};const body=current==='main'||current==='empty'?main():current==='desktop'?desktop():current==='tray'?tray():current==='micro'?micro():onboarding();app.innerHTML=frame(labels[current],body);if(reminderDraft){const detail=app.querySelector('.resident-invitation details');if(detail){detail.open=reminderDraft.open;detail.querySelectorAll('input[name=complete]').forEach(el=>{if(Object.hasOwn(reminderDraft.checked,el.value))el.checked=reminderDraft.checked[el.value];});}}const scroll=app.querySelector('#utilityScroll');if(scroll)scroll.scrollTop=tabScroll[activeTab]||0;app.querySelectorAll('.resident-menu>button').forEach(el=>el.setAttribute('role','menuitem'));opened.forEach(id=>{const d=app.querySelector(`[data-detail="${id}"]`);if(d)d.open=true});localize();if(activeAction){const target=[...app.querySelectorAll('[data-action]')].find(el=>el.dataset.action===activeAction)||app.querySelector('[data-action=pet],main button');target?.focus({preventScroll:true});}clearTimeout(petReset);if(moodUntil>Date.now())petReset=setTimeout(()=>{mood='waiting';moodUntil=0;updatePets();},Math.max(0,moodUntil-Date.now()));}
+function render(){stopAmbient();if(dragPoint||app.querySelector('dialog[open]')){renderPending=true;return;}renderPending=false;rememberScroll();const detail=app.querySelector('.resident-invitation details');if(detail)reminderDraft={open:detail.open,checked:Object.fromEntries([...detail.querySelectorAll('input[name=complete]')].map(el=>[el.value,el.checked]))};if(current!=='desktop'){petX=0;petY=0;}const activeAction=app.contains(document.activeElement)?document.activeElement.dataset.action:null;const opened=[...app.querySelectorAll('details[open][data-detail]')].map(d=>d.dataset.detail);const labels={main:'设置与统计',empty:'设置与统计',desktop:'桌面提醒',tray:'托盘',micro:'休息一下',onboarding:'初次见面'};const body=current==='main'||current==='empty'?main():current==='desktop'?desktop():current==='tray'?tray():current==='micro'?micro():onboarding();app.innerHTML=frame(labels[current],body);if(reminderDraft){const detail=app.querySelector('.resident-invitation details');if(detail){detail.open=reminderDraft.open;detail.querySelectorAll('input[name=complete]').forEach(el=>{if(Object.hasOwn(reminderDraft.checked,el.value))el.checked=reminderDraft.checked[el.value];});}}const scroll=app.querySelector('#utilityScroll');if(scroll)scroll.scrollTop=tabScroll[activeTab]||0;app.querySelectorAll('.resident-menu>button').forEach(el=>el.setAttribute('role','menuitem'));opened.forEach(id=>{const d=app.querySelector(`[data-detail="${id}"]`);if(d)d.open=true});localize();if(activeAction){const target=[...app.querySelectorAll('[data-action]')].find(el=>el.dataset.action===activeAction)||app.querySelector('[data-action=pet],main button');target?.focus({preventScroll:true});}clearTimeout(petReset);if(moodUntil>Date.now())petReset=setTimeout(()=>{mood='waiting';moodUntil=0;updatePets();},Math.max(0,moodUntil-Date.now()));}
 function navigate(to,trigger){
  rememberScroll();
  if(to==='tray'){
@@ -305,5 +305,36 @@ window.addEventListener('resize',()=>{petX=0;petY=0;const resident=app.querySele
 setInterval(()=>{if(sessionEnded)return;if(lastSuspended!==suspended()){lastSuspended=suspended();if(current!=='micro')render();}if(state.pauseUntil&&state.pauseUntil<=Date.now()){state.pauseUntil=0;persist();message='暂停已到期，提醒恢复了。';render();}const s=document.getElementById('statusText');if(s)s.textContent=english()?translate(status()):status();},1000);
 let activeSeconds=0;
 setInterval(()=>{if(!sessionEnded&&!document.hidden&&!suspended()){activeSeconds++;if(activeSeconds>=60){activeSeconds=0;state.minutes++;state.sitting++;state.longest=Math.max(state.longest,state.sitting);if(state.sitting>=50&&!state.pending.includes(0)){state.pending.push(0);state.counts[0]++;}if(state.minutes%60===0&&!state.pending.includes(1)){state.pending.push(1);state.counts[1]++;}if(state.minutes%20===0&&!state.pending.includes(2)){state.pending.push(2);state.counts[2]++;}persist();if(current!=='micro')render();}}},1000);
+// Autonomous motion is presentation-only: never write state or replace the pet button.
+let ambientTimer=null,ambientEnd=null,ambientNode=null;
+const ambientMotion=matchMedia('(prefers-reduced-motion: reduce)');
+function stopAmbient(){
+ clearTimeout(ambientEnd);ambientEnd=null;
+ if(ambientNode){delete ambientNode.dataset.ambient;ambientNode=null;}
+}
+function ambientEligible(){
+ return !sessionEnded&&!document.hidden&&!ambientMotion.matches&&!dragPoint&&
+ current==='desktop'&&!app.querySelector('dialog[open]')&&!suspended()&&
+ petState()==='waiting';
+}
+function scheduleAmbient(){
+ clearTimeout(ambientTimer);
+ if(document.hidden||sessionEnded||ambientMotion.matches)return;
+ ambientTimer=setTimeout(()=>{
+  if(ambientEligible()){
+   const node=app.querySelector('.pet-desktop[data-expression="waiting"]');
+   if(node){
+    const action=Math.random()<1/3?'fin':'blink';
+    ambientNode=node;node.dataset.ambient=action;
+    ambientEnd=setTimeout(stopAmbient,action==='fin'?600:180);
+   }
+  }
+  scheduleAmbient();
+ },5000+Math.floor(Math.random()*7001));
+}
+document.addEventListener('visibilitychange',()=>{stopAmbient();scheduleAmbient();});
+ambientMotion.addEventListener('change',()=>{stopAmbient();scheduleAmbient();});
+app.addEventListener('pointerdown',stopAmbient,true);
 render();
+scheduleAmbient();
 })();

@@ -117,3 +117,12 @@ body { text-autospace: normal; line-break: strict; }
    Keyboard :focus-visible remains available. */
 .resident-companion .pet-button:focus:not(:focus-visible),
 .resident-companion [data-expression=held] .pet-button{outline:none;box-shadow:none}
+
+/* Quiet, single-shot autonomous motion. No layout or hit-target change. */
+.pet-character[data-ambient=fin] .mubi-ear path:first-child{transform-origin:48px 24px;animation:ambient-fin-left 600ms ease-in-out 1}
+.pet-character[data-ambient=fin] .mubi-ear path:last-child{transform-origin:71px 24px;animation:ambient-fin-right 600ms ease-in-out 1}
+.pet-character[data-ambient=blink] .mubi-face>g:first-child ellipse{transform-box:fill-box;transform-origin:center;animation:ambient-blink 180ms ease-in-out 1}
+@keyframes ambient-fin-left{0%,100%{transform:rotate(0)}50%{transform:rotate(9deg)}}
+@keyframes ambient-fin-right{0%,100%{transform:rotate(0)}50%{transform:rotate(-5deg)}}
+@keyframes ambient-blink{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.12)}}
+@media(prefers-reduced-motion:reduce){.pet-character[data-ambient] .mubi-ear path,.pet-character[data-ambient] .mubi-face ellipse{animation:none!important}}
