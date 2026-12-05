@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <random>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -373,7 +374,9 @@ struct MubiCompanion {
                       pat_expression == 3 ? "pet.caption.peek" : nullptr;
     return key ? std::wstring(winrt::to_hstring(l10n::t(key))) : current_message;
   }
-  unsigned pat_count = 0;
+  int last_pat_expression_ = 0;
+  ULONGLONG last_pat_at_ = 0;
+  std::mt19937 pat_random_{std::random_device{}()};
   int pat_expression = 0;
   Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
   bool menu_hover = false;
@@ -1790,7 +1793,18 @@ struct MubiCompanion {
   void ReactPat() {
     // Reaction is independent of the pending reminder and its lifetime.
     if (hwnd == nullptr) return;
-    pat_expression = static_cast<int>(pat_count++ % 3) + 1;
+    auto const now = ::GetTickCount64();
+    if (last_pat_expression_ == 0 || now - last_pat_at_ >= 60000) {
+      pat_expression = 1;
+    } else {
+      std::vector<int> candidates;
+      for (int choice : {1, 1, 1, 2, 2, 3, 3})
+        if (choice != last_pat_expression_) candidates.push_back(choice);
+      std::uniform_int_distribution<size_t> pick(0, candidates.size() - 1);
+      pat_expression = candidates[pick(pat_random_)];
+    }
+    last_pat_expression_ = pat_expression;
+    last_pat_at_ = now;
     StopPlay();
     Render(anim_state, current_message);
     if (!pat_timer) {

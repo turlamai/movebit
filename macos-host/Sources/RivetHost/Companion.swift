@@ -846,7 +846,8 @@ final class CompanionController: NSObject {
     private var dragOrigin: NSPoint?
     private var dragging = false
     private var lastDragEndAt = Date.distantPast
-    private var patCount = 0
+    private var lastPatExpression: MubiExpression?
+    private var lastPatAt: ContinuousClock.Instant?
 
     override init() {
         super.init()
@@ -918,7 +919,7 @@ final class CompanionController: NSObject {
     }
 
     /// A short mood around interaction: caption + expression for ~4 s,
-    /// then back to the base state. Patting rotates happy → wink → peek.
+    /// then back to the base state. Patting uses context and weighted variety.
     func react(_ expression: MubiExpression, speak: Bool = true) {
         presentation.expression = expression
         presentation.chat = speak
@@ -936,10 +937,21 @@ final class CompanionController: NSObject {
         refreshVisibleLayout()
     }
 
-    /// Pat responses rotate (prototype: happy → wink → peek).
+    /// A greeting after a quiet interval, then varied responses without
+    /// immediate repeats. Memory is ephemeral; petting never alters cues.
     func reactPat() {
-        patCount += 1
-        react([.happy, .wink, .peek][(patCount - 1) % 3])
+        let now = ContinuousClock().now
+        let fresh = lastPatAt.map { $0.duration(to: now) >= .seconds(60) } ?? true
+        let selected: MubiExpression
+        if fresh {
+            selected = .happy
+        } else {
+            let pool: [MubiExpression] = [.happy, .happy, .happy, .wink, .wink, .peek, .peek]
+            selected = pool.filter { $0 != lastPatExpression }.randomElement() ?? .happy
+        }
+        lastPatAt = now
+        lastPatExpression = selected
+        react(selected)
     }
 
     /// Completion flourish: single light hop + sparkles at the pet.
