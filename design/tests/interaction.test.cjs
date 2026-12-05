@@ -59,6 +59,25 @@ test('pat resets long-idle eligibility',()=>withFixture(f=>{
  f.clock.tick(170000);f.action('pet');
  for(let i=0;i<600;i++){f.clock.tick(100);assert.notEqual(f.q('.pet-desktop').dataset.ambient,'stretch');}
 },'prototype/desktop.html',{pending:[],focus:false,minutes:1,sitting:0}));
+test('rare yawn respects quiet threshold and does not repeat within cooldown',()=>withFixture(f=>{
+ // Use deterministic short waits and accept both rare-action candidates;
+ // the scheduler must still enforce their mutual separation.
+ f.w.Math.random=()=>0;
+ const action=()=>f.q('.pet-desktop').dataset.ambient;
+ // Hold the activity counters below reminder thresholds so this tests
+ // continuous quiet eligibility rather than automatic health reminders.
+ let first=null;
+ for(let i=0;i<5400;i++){
+   f.clock.tick(100);
+   if(action()==='yawn'){first=f.clock.now;break;}
+ }
+ assert.notEqual(first,null,'a long quiet session should eventually yawn');
+ assert.ok(first>=new Date('2026-11-20T10:00:00Z').getTime()+480000);
+ assert.equal(f.q('.pet-desktop').dataset.chat,'false');
+ f.clock.tick(1000);
+ while(f.clock.now<first+359000){f.clock.tick(100);assert.notEqual(action(),'yawn');}
+ assert.equal(f.state().pending.length,0);
+},'prototype/desktop.html',{pending:[],focus:false,minutes:1,sitting:0}));
 test('Focus suppresses autonomous motion',()=>withFixture(f=>{f.clock.tick(13000);assert.equal(f.q('.pet-desktop').dataset.ambient,undefined);},'prototype/desktop.html',{pending:[],focus:true}));
 test('pointer drag and release do not complete or pat',()=>withFixture(f=>{f.geometry();const b=f.q('[data-action=pet]');f.pointer(b,'pointerdown',1000,600);f.pointer(b,'pointermove',900,500);f.pointer(b,'pointerup',900,500);b.click();assert.equal(f.q('.pet-character').dataset.expression,'landed');assert.equal(f.state(),null);assert.notEqual(f.q('.resident-companion').style.translate,'0px 0px');}));
 test('drag pose survives a preceding pat timeout',()=>withFixture(f=>{f.action('pet');f.geometry();const b=f.q('[data-action=pet]');f.pointer(b,'pointerdown',1000,600);f.pointer(b,'pointermove',950,550);f.clock.tick(2500);assert.equal(f.q('.pet-character').dataset.expression,'held');f.pointer(b,'pointerup',950,550);}));
