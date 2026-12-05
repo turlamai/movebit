@@ -76,6 +76,50 @@ inline void mubi_trace(char const* stage) {
 
 namespace mubi_detail {
 
+// One mapping for both saving a drag and restoring it after a display or
+// work-area change. If an axis cannot move, keep its prior normalized
+// placement instead of destroying it while the work area is temporarily small.
+struct PlacementAxis {
+  LONG origin;
+  LONG travel;
+  LONG margin;
+
+  static constexpr PlacementAxis Make(LONG start, LONG extent, LONG size) {
+    LONG const travel = std::max<LONG>(0, extent - size);
+    return {start, travel, std::min<LONG>(16, travel / 2)};
+  }
+
+  constexpr LONG Range() const { return travel - 2 * margin; }
+
+  constexpr LONG Position(std::int64_t fraction) const {
+    return origin + margin + static_cast<LONG>(
+        Range() * std::clamp<std::int64_t>(fraction, 0, 1000) / 1000);
+  }
+
+  constexpr LONG Dock(bool near) const {
+    return origin + (near ? margin : travel - margin);
+  }
+
+  constexpr std::int64_t Save(LONG position, std::int64_t previous) const {
+    if (Range() == 0) {
+      return previous < 0 ? 500 : std::clamp<std::int64_t>(previous, 0, 1000);
+    }
+    auto const offset = std::clamp<std::int64_t>(
+        static_cast<std::int64_t>(position) - origin - margin, 0, Range());
+    return (offset * 1000 + Range() / 2) / Range();
+  }
+};
+
+static_assert(PlacementAxis::Make(-1920, 1920, 320).Position(1000) == -336);
+static_assert(PlacementAxis::Make(-1920, 1920, 320).Save(-336, -1) == 1000);
+static_assert(PlacementAxis::Make(100, 109, 100).Dock(false) == 105);
+static_assert(PlacementAxis::Make(100, 109, 100).Save(105, -1) == 1000);
+static_assert(PlacementAxis::Make(100, 108, 100).Save(104, 850) == 850);
+static_assert(PlacementAxis::Make(100, 90, 100).Position(1000) == 100);
+static_assert(PlacementAxis::Make(100, 90, 100).Save(100, 850) == 850);
+static_assert(PlacementAxis::Make(0, 200, 100).Save(-100, -1) == 0);
+static_assert(PlacementAxis::Make(0, 200, 100).Save(500, -1) == 1000);
+
 // ---- GDI+ lifetime ---------------------------------------------------------
 
 inline ULONG_PTR gdiplus_token() {
@@ -526,23 +570,12 @@ struct MubiCompanion {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!::GetMonitorInfoW(monitor, &info)) return;
     RECT const wa = info.rcWork;
-    LONG const clearance = 16;
-    LONG const width = rect.right - rect.left;
-    LONG const height = rect.bottom - rect.top;
-    LONG const travel_w =
-        std::max<LONG>(1, (wa.right - wa.left) - width - 2 * clearance);
-    LONG const travel_h =
-        std::max<LONG>(1, (wa.bottom - wa.top) - height - 2 * clearance);
-    double const fx = static_cast<double>(rect.left - wa.left - clearance) /
-                      static_cast<double>(travel_w);
-    double const fy = static_cast<double>(rect.top - wa.top - clearance) /
-                      static_cast<double>(travel_h);
-    auto clamp_permille = [](double f) {
-      f = std::clamp(f, 0.0, 1.0);
-      return static_cast<std::int64_t>(std::lround(f * 1000.0));
-    };
-    std::int64_t const nx = clamp_permille(fx);
-    std::int64_t const ny = clamp_permille(fy);
+    auto const x = mubi_detail::PlacementAxis::Make(
+        wa.left, wa.right - wa.left, rect.right - rect.left);
+    auto const y = mubi_detail::PlacementAxis::Make(
+        wa.top, wa.bottom - wa.top, rect.bottom - rect.top);
+    std::int64_t const nx = x.Save(rect.left, free_x);
+    std::int64_t const ny = y.Save(rect.top, free_y);
     if (nx == free_x && ny == free_y) return;
     free_x = nx;
     free_y = ny;
@@ -861,22 +894,16 @@ struct MubiCompanion {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!::GetMonitorInfoW(monitor, &info)) return POINT{0, 0};
     auto const wa = info.rcWork;
-    LONG const travel_w = std::max<LONG>(0, wa.right - wa.left - size.cx);
-    LONG const travel_h = std::max<LONG>(0, wa.bottom - wa.top - size.cy);
-    LONG const margin_x = std::min<LONG>(16, travel_w / 2);
-    LONG const margin_y = std::min<LONG>(16, travel_h / 2);
-    LONG const range_x = travel_w - 2 * margin_x;
-    LONG const range_y = travel_h - 2 * margin_y;
+    auto const x = mubi_detail::PlacementAxis::Make(
+        wa.left, wa.right - wa.left, size.cx);
+    auto const y = mubi_detail::PlacementAxis::Make(
+        wa.top, wa.bottom - wa.top, size.cy);
     if (free_x >= 0 && free_y >= 0) {
-      auto const fx = std::clamp<std::int64_t>(free_x, 0, 1000);
-      auto const fy = std::clamp<std::int64_t>(free_y, 0, 1000);
-      return POINT{wa.left + margin_x + static_cast<LONG>(range_x * fx / 1000),
-                   wa.top + margin_y + static_cast<LONG>(range_y * fy / 1000)};
+      return POINT{x.Position(free_x), y.Position(free_y)};
     }
     bool const left = dock == "bottom-left" || dock == "top-left";
     bool const top = dock == "top-left" || dock == "top-right";
-    return POINT{wa.left + (left ? margin_x : travel_w - margin_x),
-                 wa.top + (top ? margin_y : travel_h - margin_y)};
+    return POINT{x.Dock(left), y.Dock(top)};
   }
 
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
