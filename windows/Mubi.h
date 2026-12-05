@@ -410,6 +410,7 @@ struct MubiCompanion {
     if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE ||
                                  (w & 0xFFF0) == SC_SIZE)) return 0;
     if (msg == WM_LBUTTONDOWN && self->PixelOpaque(local.x, local.y)) {
+      self->StopPlay();
       self->press_active = true;
       self->press_local = local;
       self->press_pet = ::PtInRect(&self->rendered_pet_rect, local) != FALSE;
@@ -454,6 +455,7 @@ struct MubiCompanion {
         }
         self->Render(self->anim_state, self->current_message);
       }
+      self->SchedulePlay(self->attending);
       return 0;
     }
     if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
@@ -466,6 +468,7 @@ struct MubiCompanion {
       if (msg == WM_CANCELMODE && ::GetCapture() == h) ::ReleaseCapture();
       if (was_dragging) self->SavePlacement();
       self->Render(self->anim_state, self->current_message);
+      self->SchedulePlay(self->attending);
       return 0;
     }
     return ::DefWindowProcW(h, msg, w, l);

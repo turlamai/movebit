@@ -1320,6 +1320,7 @@ final class CompanionController: NSObject {
         switch event.type {
         case .leftMouseDown:
             presentation.keyboardFocusVisible = false
+            stopAmbient()
             dragStart = NSEvent.mouseLocation
             dragOrigin = panel.frame.origin
             dragging = false
