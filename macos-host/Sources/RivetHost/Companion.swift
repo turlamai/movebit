@@ -247,6 +247,8 @@ final class CompanionPresentation: ObservableObject {
     @Published var partialExpanded = false
     @Published var idleBlink = false
     @Published var finAngle: Double = 0
+    @Published var soloFin = false
+    @Published var idleTilt: Double = 0
     @Published var dragTilt: CGFloat = 0
     @Published var keyboardFocusVisible = false
     /// Body height in logical units (the shipped M size, 78).
@@ -349,7 +351,7 @@ struct MubiCharacterView: View {
                             anchor: UnitPoint(x: 48.0 / 120, y: 24.0 / 140))
             MubiShape(d: MubiArt.finRight)
                 .fill(MubiArt.fin)
-                .rotationEffect(.degrees(systemReduceMotion ? 0 : -presentation.finAngle * 0.55),
+                .rotationEffect(.degrees(systemReduceMotion ? 0 : (presentation.soloFin ? 0 : -presentation.finAngle * 0.55)),
                                 anchor: UnitPoint(x: 71.0 / 120, y: 24.0 / 140))
             // Body with volume gradient. Dark never inverts the character
             // (2026-11-15 contract); only the rim light softens (#56 §2).
@@ -390,7 +392,7 @@ struct MubiCharacterView: View {
         .scaleEffect(x: landedSquish ? 1.06 : 1,
                      y: landedSquish ? 0.94 : 1, anchor: .bottom)
         .offset(y: nod ? 1.5 : 0)
-        .rotationEffect(.degrees(presentation.dragTilt), anchor: .bottom)
+        .rotationEffect(.degrees(presentation.dragTilt + (systemReduceMotion ? 0 : presentation.idleTilt)), anchor: .bottom)
     }
 
     @ViewBuilder private var face: some View {
@@ -1070,6 +1072,8 @@ final class CompanionController: NSObject {
         ambientTask = nil
         presentation.idleBlink = false
         presentation.finAngle = 0
+        presentation.soloFin = false
+        presentation.idleTilt = 0
     }
 
     private func startAmbientIfEligible() {
@@ -1081,11 +1085,20 @@ final class CompanionController: NSObject {
                 catch { return }
                 guard let self, !Task.isCancelled else { return }
                 guard self.ambientEligible else { self.stopAmbient(); return }
-                if Int.random(in: 0..<3) == 0 {
+                let choice = Int.random(in: 0..<12)
+                if choice >= 8 && choice < 11 {
+                    self.presentation.soloFin = choice == 10
                     withAnimation(.easeInOut(duration: 0.24)) { self.presentation.finAngle = 9 }
                     do { try await Task.sleep(nanoseconds: 240_000_000) } catch { return }
-                    guard !Task.isCancelled, self.ambientEligible else { self.stopAmbient(); return }
+                    guard !Task.isCancelled else { return }
+                    guard self.ambientEligible else { self.stopAmbient(); return }
                     withAnimation(.easeInOut(duration: 0.3)) { self.presentation.finAngle = 0 }
+                } else if choice == 11 {
+                    withAnimation(.easeInOut(duration: 0.3)) { self.presentation.idleTilt = 4 }
+                    do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    guard self.ambientEligible else { self.stopAmbient(); return }
+                    withAnimation(.easeInOut(duration: 0.3)) { self.presentation.idleTilt = 0 }
                 } else {
                     self.presentation.idleBlink = true
                     do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }

@@ -324,9 +324,10 @@ function scheduleAmbient(){
   if(ambientEligible()){
    const node=app.querySelector('.pet-desktop[data-expression="waiting"]');
    if(node){
-    const action=Math.random()<1/3?'fin':'blink';
+    const choice=Math.floor(Math.random()*12);
+    const action=choice<8?'blink':choice<10?'fin':choice===10?'solo-fin':'tilt';
     ambientNode=node;node.dataset.ambient=action;
-    ambientEnd=setTimeout(stopAmbient,action==='fin'?600:180);
+    ambientEnd=setTimeout(stopAmbient,action==='blink'?180:650);
    }
   }
   scheduleAmbient();

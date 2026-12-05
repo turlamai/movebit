@@ -126,3 +126,8 @@ body { text-autospace: normal; line-break: strict; }
 @keyframes ambient-fin-right{0%,100%{transform:rotate(0)}50%{transform:rotate(-5deg)}}
 @keyframes ambient-blink{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.12)}}
 @media(prefers-reduced-motion:reduce){.pet-character[data-ambient] .mubi-ear path,.pet-character[data-ambient] .mubi-face ellipse{animation:none!important}}
+
+.pet-character[data-ambient=solo-fin] .mubi-ear path:first-child{transform-origin:48px 24px;animation:ambient-fin-left 600ms ease-in-out 1}
+.pet-character[data-ambient=tilt] .mubi-figure{animation:ambient-tilt 650ms ease-in-out 1}
+@keyframes ambient-tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(4deg)}}
+@media(prefers-reduced-motion:reduce){.pet-character[data-ambient] .mubi-figure{animation:none!important}}

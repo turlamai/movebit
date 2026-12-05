@@ -942,10 +942,10 @@ struct MubiCompanion {
       // a glass-press squishes, a hop lifts — single-bump transforms.
       double const act_q =
           std::sin(std::min(1.0, act_progress) * 3.14159265358979);
-      if (act == 1) {
+      if (act == 1 || act == 8) {
         graphics.TranslateTransform(60.0f, 128.0f);
         graphics.RotateTransform(
-            static_cast<float>(14.0 * act_q * act_side));
+            static_cast<float>((act == 8 ? 4.0 : 14.0) * act_q * act_side));
         graphics.TranslateTransform(-60.0f, -128.0f);
       } else if (act == 2) {
         graphics.TranslateTransform(60.0f, 128.0f);
@@ -988,7 +988,7 @@ struct MubiCompanion {
             "C 48 28.2, 51 26.5, 52 24 Z", true, fin);
         Gdiplus::SolidBrush brush(argb(255, fin_hex));
         Gdiplus::Matrix fin_transform;
-        if (act == 6) {
+        if (act == 6 || act == 7) {
           fin_transform.RotateAt(static_cast<float>(9 * act_q), Gdiplus::PointF(48, 24));
           fin.Transform(&fin_transform);
         }
@@ -1008,7 +1008,7 @@ struct MubiCompanion {
             "M 48 22 C 44.5 15.5, 39.5 10.5, 34.5 8.5 "
             "C 33.5 13.5, 38 20.5, 45 24.5 Z", true, shade);
         Gdiplus::SolidBrush shade_brush(argb(90, shadow_hex));
-        if (act == 6) shade.Transform(&fin_transform);
+        if (act == 6 || act == 7) shade.Transform(&fin_transform);
         graphics.FillPath(&shade_brush, &shade);
       }
 
@@ -1842,6 +1842,14 @@ struct MubiCompanion {
       act_timer = make_timer(std::chrono::milliseconds(33), true,
                              [this] {
         if (hwnd == nullptr) { StopPlay(); return; }
+        BOOL allowed = TRUE;
+        if (quiet || motion == "still" || attending || press_active || dragging || menu_tracking ||
+            (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed)) {
+          StopPlay();
+          Render(anim_state, current_message);
+          SchedulePlay(this->attending);
+          return;
+        }
         act_progress = std::min(
             1.0, act_progress + 1.0 / act_total_ticks);
         Render(anim_state, current_message);
@@ -1880,7 +1888,8 @@ struct MubiCompanion {
         }
         BOOL allowed = TRUE;
         if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) return;
-        int const kind = std::uniform_int_distribution<int>(0, 2)(pat_random_) == 0 ? 6 : 5;
+        int const choice = std::uniform_int_distribution<int>(0, 11)(pat_random_);
+        int const kind = choice < 8 ? 5 : choice < 10 ? 6 : choice == 10 ? 7 : 8;
         StartAct(kind, false);
       });
     }
