@@ -215,7 +215,7 @@ struct MubiCompanion {
   std::vector<std::string> kind_symbols;         // wire strings, same order
   std::vector<bool> kind_checked;                // all true on rebuild
   bool partial_expanded = false;
-  int act = 0;  // 0 none, 1 roll, 2 squish, 4 hop, 5 blink, 6 fin sway
+  int act = 0;  // 0 none, 1 roll, 2 squish, 4 hop, 5 blink, 6 fin sway, 7 solo fin, 8 tilt
   double act_progress = 0.0;
   double act_total_ticks = 1.0;
   double act_side = 1.0;
@@ -989,7 +989,7 @@ struct MubiCompanion {
         Gdiplus::SolidBrush brush(argb(255, fin_hex));
         Gdiplus::Matrix fin_transform;
         if (act == 6 || act == 7) {
-          fin_transform.RotateAt(static_cast<float>(9 * act_q), Gdiplus::PointF(48, 24));
+          fin_transform.RotateAt(static_cast<float>((pat_expression == 2 ? 5.0 : pat_expression == 1 ? 8.0 : 9.0) * act_q), Gdiplus::PointF(48, 24));
           fin.Transform(&fin_transform);
         }
         graphics.FillPath(&brush, &fin);
@@ -999,7 +999,7 @@ struct MubiCompanion {
             "C 72.3 25.9, 73.8 25, 74 23 Z", true, fin2);
         if (act == 6) {
           Gdiplus::Matrix right_transform;
-          right_transform.RotateAt(static_cast<float>(-5 * act_q), Gdiplus::PointF(71, 24));
+          right_transform.RotateAt(static_cast<float>((pat_expression == 1 ? -4.4 : -5.0) * act_q), Gdiplus::PointF(71, 24));
           fin2.Transform(&right_transform);
         }
         graphics.FillPath(&brush, &fin2);
@@ -1840,7 +1840,7 @@ struct MubiCompanion {
     if (hwnd == nullptr) return;
     if (act_timer) act_timer.Stop();
     act = kind;
-    act_side = (::GetTickCount64() % 2) == 0 ? 1.0 : -1.0;
+    act_side = kind == 8 ? 1.0 : (std::uniform_int_distribution<int>(0, 1)(pat_random_) == 0 ? 1.0 : -1.0);
     act_progress = 0.0;
     act_total_ticks = (kind == 5 ? 180.0 : 600.0) / 33.0 + 1.0;
     if (!act_timer) {

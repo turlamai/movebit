@@ -353,7 +353,7 @@ struct MubiCharacterView: View {
                             anchor: UnitPoint(x: 48.0 / 120, y: 24.0 / 140))
             MubiShape(d: MubiArt.finRight)
                 .fill(MubiArt.fin)
-                .rotationEffect(.degrees(systemReduceMotion ? 0 : (presentation.soloFin ? 0 : -presentation.finAngle * 0.55) - reactionFin * 0.55),
+                .rotationEffect(.degrees(systemReduceMotion ? 0 : (presentation.soloFin ? 0 : -presentation.finAngle * 0.55) - (expression == .wink ? 0 : reactionFin * 0.55)),
                                 anchor: UnitPoint(x: 71.0 / 120, y: 24.0 / 140))
             // Body with volume gradient. Dark never inverts the character
             // (2026-11-15 contract); only the rim light softens (#56 §2).
@@ -1121,6 +1121,7 @@ final class CompanionController: NSObject {
                     do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
                     guard !Task.isCancelled else { return }
                     self.presentation.idleBlink = false
+                    guard self.ambientEligible else { self.stopAmbient(); return }
                 }
             }
         }
