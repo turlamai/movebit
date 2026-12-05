@@ -331,6 +331,7 @@ struct MubiCompanion {
   void Dismiss() {
     pointer_hot = false;
     dragging = false;
+    display_reflow_pending_ = false;
     mubi_trace("dismiss:enter");
     StopVisit();
     StopProximity();
@@ -388,6 +389,9 @@ struct MubiCompanion {
   POINT press_local{};
   RECT rendered_pet_rect{};
 
+  static constexpr UINT kDisplayReflow = WM_APP + 43;
+  bool display_reflow_pending_ = false;
+
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
                                               LPARAM l) {
     auto* self = reinterpret_cast<MubiCompanion*>(
@@ -400,6 +404,23 @@ struct MubiCompanion {
       return self->PixelOpaque(local.x, local.y) ? HTCLIENT : HTTRANSPARENT;
     }
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    // Coalesce topology/DPI broadcasts onto the next message turn. A
+    // layered-window update may itself trigger a DPI change synchronously.
+    if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED ||
+        msg == WM_SETTINGCHANGE) {
+      if (!self->display_reflow_pending_) {
+        self->display_reflow_pending_ = ::PostMessageW(h, kDisplayReflow, 0, 0) != FALSE;
+      }
+      return 0;
+    }
+    if (msg == kDisplayReflow) {
+      self->display_reflow_pending_ = false;
+      if (!self->press_active && !self->menu_tracking) {
+        self->StopVisit();
+        self->Render(self->anim_state, self->current_message);
+      }
+      return 0;
+    }
     // The layered companion is never a movable/resizable native frame.
     // Only the explicit client capture below may move it.
     if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE ||
@@ -840,36 +861,22 @@ struct MubiCompanion {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!::GetMonitorInfoW(monitor, &info)) return POINT{0, 0};
     auto const wa = info.rcWork;
-    int const clearance = 16;
-    int x = 0;
-    int y = 0;
+    LONG const travel_w = std::max<LONG>(0, wa.right - wa.left - size.cx);
+    LONG const travel_h = std::max<LONG>(0, wa.bottom - wa.top - size.cy);
+    LONG const margin_x = std::min<LONG>(16, travel_w / 2);
+    LONG const margin_y = std::min<LONG>(16, travel_h / 2);
+    LONG const range_x = travel_w - 2 * margin_x;
+    LONG const range_y = travel_h - 2 * margin_y;
     if (free_x >= 0 && free_y >= 0) {
-      // Clamp to the usable travel range so a stale/synced position can
-      // never put the character partly or wholly off-screen.
-      LONG const travel_w =
-          std::max<LONG>(0, (wa.right - wa.left) - size.cx - 2 * clearance);
-      LONG const travel_h =
-          std::max<LONG>(0, (wa.bottom - wa.top) - size.cy - 2 * clearance);
-      x = wa.left + clearance +
-          static_cast<int>(travel_w * free_x / 1000);
-      y = wa.top + clearance +
-          static_cast<int>(travel_h * free_y / 1000);
-      return POINT{x, y};
+      auto const fx = std::clamp<std::int64_t>(free_x, 0, 1000);
+      auto const fy = std::clamp<std::int64_t>(free_y, 0, 1000);
+      return POINT{wa.left + margin_x + static_cast<LONG>(range_x * fx / 1000),
+                   wa.top + margin_y + static_cast<LONG>(range_y * fy / 1000)};
     }
-    if (dock == "bottom-left") {
-      x = wa.left + clearance;
-      y = wa.bottom - size.cy - clearance;
-    } else if (dock == "top-right") {
-      x = wa.right - size.cx - clearance;
-      y = wa.top + clearance;
-    } else if (dock == "top-left") {
-      x = wa.left + clearance;
-      y = wa.top + clearance;
-    } else {  // bottom-right
-      x = wa.right - size.cx - clearance;
-      y = wa.bottom - size.cy - clearance;
-    }
-    return POINT{x, y};
+    bool const left = dock == "bottom-left" || dock == "top-left";
+    bool const top = dock == "top-left" || dock == "top-right";
+    return POINT{wa.left + (left ? margin_x : travel_w - margin_x),
+                 wa.top + (top ? margin_y : travel_h - margin_y)};
   }
 
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
