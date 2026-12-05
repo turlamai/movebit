@@ -379,6 +379,7 @@ struct MubiCompanion {
   ULONGLONG ambient_since_ = 0;
   ULONGLONG last_stretch_at_ = 0;
   ULONGLONG last_yawn_at_ = 0;
+  ULONGLONG last_motion_check_at_ = 0;
   std::mt19937 pat_random_{std::random_device{}()};
   int pat_expression = 0;
   Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
@@ -1788,6 +1789,14 @@ struct MubiCompanion {
         return;
       }
       if (dragging || press_active || menu_tracking) return;
+      // Reuse the existing visible-only poll, at most once per second.
+      // With animations disabled there may be no ambient timer left to
+      // discover that the system preference has been enabled again.
+      auto const now = ::GetTickCount64();
+      if (now - last_motion_check_at_ >= 1000) {
+        last_motion_check_at_ = now;
+        RefreshAmbientMotionPreference();
+      }
       POINT cursor{};
       if (!::GetCursorPos(&cursor)) return;
       RECT rect{};
@@ -1886,6 +1895,24 @@ struct MubiCompanion {
       });
     }
     act_timer.Start();
+  }
+
+  void RefreshAmbientMotionPreference() {
+    if (hwnd == nullptr || quiet || motion == "still" ||
+        attending || anim_state != MubiState::Idle || pat_expression) return;
+    BOOL allowed = TRUE;
+    if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) {
+      if (ambient_since_ || act || (play_timer && play_timer.IsRunning())) {
+        StopPlay();
+        Render(anim_state, current_message);
+      }
+      return;
+    }
+    // Never restart the random wait or a gesture already in progress.
+    if (!(play_timer && play_timer.IsRunning()) &&
+        !(act_timer && act_timer.IsRunning())) {
+      SchedulePlay(false);
+    }
   }
 
   void SchedulePlay(bool attending) {
