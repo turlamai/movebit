@@ -249,6 +249,7 @@ final class CompanionPresentation: ObservableObject {
     @Published var finAngle: Double = 0
     @Published var soloFin = false
     @Published var idleTilt: Double = 0
+    @Published var idleStretch: CGFloat = 0
     @Published var dragTilt: CGFloat = 0
     @Published var keyboardFocusVisible = false
     /// Body height in logical units (the shipped M size, 78).
@@ -392,7 +393,7 @@ struct MubiCharacterView: View {
         .frame(width: artSize.width, height: artSize.height)
         .offset(y: hop ? -4 : 0)
         .scaleEffect(x: landedSquish ? 1.06 : 1,
-                     y: landedSquish ? 0.94 : 1, anchor: .bottom)
+                     y: landedSquish ? 0.94 : 1 + (systemReduceMotion ? 0 : presentation.idleStretch), anchor: .bottom)
         .offset(y: nod ? 1.5 : 0)
         .rotationEffect(.degrees(Double(presentation.dragTilt) + (systemReduceMotion ? 0 : presentation.idleTilt + reactionTilt)), anchor: .bottom)
     }
@@ -838,6 +839,8 @@ final class CompanionController: NSObject {
     private var host: CompanionHostingView?
     private var moodResetTask: Task<Void, Never>?
     private var ambientTask: Task<Void, Never>?
+    private var ambientSince: ContinuousClock.Instant?
+    private var lastStretchAt: ContinuousClock.Instant?
 
     // One short approach per real due cue is GONE with the 2026-11-15
     // contract: the invitation waits attached to the pet. No roaming timer.
@@ -1087,6 +1090,9 @@ final class CompanionController: NSObject {
     private func stopAmbient() {
         ambientTask?.cancel()
         ambientTask = nil
+        ambientSince = nil
+        lastStretchAt = nil
+        presentation.idleStretch = 0
         presentation.idleBlink = false
         presentation.finAngle = 0
         presentation.soloFin = false
@@ -1096,14 +1102,25 @@ final class CompanionController: NSObject {
     private func startAmbientIfEligible() {
         guard ambientEligible else { stopAmbient(); return }
         guard ambientTask == nil else { return }
+        ambientSince = ContinuousClock().now
         ambientTask = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: UInt64.random(in: 5...12) * 1_000_000_000) }
                 catch { return }
                 guard let self, !Task.isCancelled else { return }
                 guard self.ambientEligible else { self.stopAmbient(); return }
+                let now = ContinuousClock().now
+                let stretchReady = (self.ambientSince.map { $0.duration(to: now) >= .seconds(180) } ?? false) &&
+                    (self.lastStretchAt.map { $0.duration(to: now) >= .seconds(240) } ?? true)
                 let choice = Int.random(in: 0..<12)
-                if choice >= 8 && choice < 11 {
+                if stretchReady && Int.random(in: 0..<6) == 0 {
+                    self.lastStretchAt = now
+                    withAnimation(.easeInOut(duration: 0.45)) { self.presentation.idleStretch = 0.06 }
+                    do { try await Task.sleep(nanoseconds: 550_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    guard self.ambientEligible else { self.stopAmbient(); return }
+                    withAnimation(.easeInOut(duration: 0.45)) { self.presentation.idleStretch = 0 }
+                } else if choice >= 8 && choice < 11 {
                     self.presentation.soloFin = choice == 10
                     withAnimation(.easeInOut(duration: 0.24)) { self.presentation.finAngle = 9 }
                     do { try await Task.sleep(nanoseconds: 240_000_000) } catch { return }

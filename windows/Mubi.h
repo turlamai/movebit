@@ -376,6 +376,8 @@ struct MubiCompanion {
   }
   int last_pat_expression_ = 0;
   ULONGLONG last_pat_at_ = 0;
+  ULONGLONG ambient_since_ = 0;
+  ULONGLONG last_stretch_at_ = 0;
   std::mt19937 pat_random_{std::random_device{}()};
   int pat_expression = 0;
   Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
@@ -952,6 +954,10 @@ struct MubiCompanion {
         graphics.ScaleTransform(static_cast<float>(1.0 + 0.08 * act_q),
                                 static_cast<float>(1.0 - 0.10 * act_q));
         graphics.TranslateTransform(-60.0f, -128.0f);
+      } else if (act == 9) {
+        graphics.TranslateTransform(60.0f, 124.0f);
+        graphics.ScaleTransform(1.0f, static_cast<float>(1.0 + 0.06 * act_q));
+        graphics.TranslateTransform(-60.0f, -124.0f);
       } else if (act == 4) {
         graphics.TranslateTransform(0.0f, static_cast<float>(-4.0 * act_q));
       }
@@ -1842,7 +1848,7 @@ struct MubiCompanion {
     act = kind;
     act_side = kind == 8 ? 1.0 : (std::uniform_int_distribution<int>(0, 1)(pat_random_) == 0 ? 1.0 : -1.0);
     act_progress = 0.0;
-    act_total_ticks = (kind == 5 ? 180.0 : 600.0) / 33.0 + 1.0;
+    act_total_ticks = (kind == 5 ? 180.0 : kind == 9 ? 1000.0 : 600.0) / 33.0 + 1.0;
     if (!act_timer) {
       act_timer = make_timer(std::chrono::milliseconds(33), true,
                              [this] {
@@ -1879,6 +1885,7 @@ struct MubiCompanion {
       return;
     }
     if (attending != this->attending) return;
+    if (!ambient_since_) ambient_since_ = ::GetTickCount64();
     auto const ms = std::uniform_int_distribution<int>(5000, 12000)(pat_random_);
     if (!play_timer) {
       play_timer = make_timer(std::chrono::milliseconds(ms), false,
@@ -1894,7 +1901,12 @@ struct MubiCompanion {
         BOOL allowed = TRUE;
         if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) return;
         int const choice = std::uniform_int_distribution<int>(0, 11)(pat_random_);
-        int const kind = choice < 8 ? 5 : choice < 10 ? 6 : choice == 10 ? 7 : 8;
+        auto const now = ::GetTickCount64();
+        bool const stretch = ambient_since_ && now - ambient_since_ >= 180000 &&
+            (!last_stretch_at_ || now - last_stretch_at_ >= 240000) &&
+            std::uniform_int_distribution<int>(0, 5)(pat_random_) == 0;
+        int const kind = stretch ? 9 : choice < 8 ? 5 : choice < 10 ? 6 : choice == 10 ? 7 : 8;
+        if (stretch) last_stretch_at_ = now;
         StartAct(kind, false);
       });
     }
@@ -1903,6 +1915,8 @@ struct MubiCompanion {
   }
 
   void StopPlay() {
+    ambient_since_ = 0;
+    last_stretch_at_ = 0;
     if (play_timer) play_timer.Stop();
     if (act_timer) act_timer.Stop();
     act = 0;

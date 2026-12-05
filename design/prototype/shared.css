@@ -147,3 +147,7 @@ body { text-autospace: normal; line-break: strict; }
 .pet-character[data-expression=wink] .mubi-ear path:first-child{animation-name:pat-fin-solo}
 .pet-character[data-expression=peek] .mubi-figure{animation:ambient-tilt 600ms ease-in-out 1}
 @media(prefers-reduced-motion:reduce){.pet-character[data-expression] .mubi-ear path,.pet-character[data-expression] .mubi-figure{animation:none!important}}
+
+.pet-character[data-ambient=stretch] .mubi-figure{animation:ambient-stretch 1000ms ease-in-out 1}
+@keyframes ambient-stretch{0%,100%{transform:scaleY(1)}50%{transform:scaleY(1.06)}}
+@media(prefers-reduced-motion:reduce){.pet-character[data-ambient=stretch] .mubi-figure{animation:none!important}}
