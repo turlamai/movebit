@@ -96,8 +96,9 @@ struct PlacementAxis {
         Range() * std::clamp<std::int64_t>(fraction, 0, 1000) / 1000);
   }
 
-  constexpr LONG Dock(bool near) const {
-    return origin + (near ? margin : travel - margin);
+  // Win32 headers define the legacy macro 'near'; avoid it as an identifier.
+  constexpr LONG Dock(bool leading) const {
+    return origin + (leading ? margin : travel - margin);
   }
 
   constexpr std::int64_t Save(LONG position, std::int64_t previous) const {
