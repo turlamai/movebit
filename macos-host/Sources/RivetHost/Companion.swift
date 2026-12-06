@@ -249,6 +249,8 @@ final class CompanionPresentation: ObservableObject {
     @Published var finAngle: Double = 0
     @Published var soloFin = false
     @Published var idleTilt: Double = 0
+    @Published var idleStretch: CGFloat = 0
+    @Published var idleYawn = false
     @Published var dragTilt: CGFloat = 0
     @Published var keyboardFocusVisible = false
     /// Body height in logical units (the shipped M size, 78).
@@ -392,7 +394,7 @@ struct MubiCharacterView: View {
         .frame(width: artSize.width, height: artSize.height)
         .offset(y: hop ? -4 : 0)
         .scaleEffect(x: landedSquish ? 1.06 : 1,
-                     y: landedSquish ? 0.94 : 1, anchor: .bottom)
+                     y: landedSquish ? 0.94 : 1 + (systemReduceMotion ? 0 : presentation.idleStretch), anchor: .bottom)
         .offset(y: nod ? 1.5 : 0)
         .rotationEffect(.degrees(Double(presentation.dragTilt) + (systemReduceMotion ? 0 : presentation.idleTilt + reactionTilt)), anchor: .bottom)
     }
@@ -420,7 +422,7 @@ struct MubiCharacterView: View {
                 openEye(at: MubiArt.eyeLeft)
                 openEye(at: MubiArt.eyeRight)
             default:
-                if presentation.idleBlink && !systemReduceMotion {
+                if (presentation.idleBlink || presentation.idleYawn) && !systemReduceMotion {
                     restingEyes
                 } else {
                     openEye(at: MubiArt.eyeLeft)
@@ -428,7 +430,11 @@ struct MubiCharacterView: View {
                 }
             }
             blushMarks
-            if expression.isSmiling {
+            if presentation.idleYawn && !systemReduceMotion && expression == .waiting {
+                Ellipse().fill(MubiArt.ink)
+                    .frame(width: 6 * scale, height: 8 * scale)
+                    .offset(y: 8 * scale)
+            } else if expression.isSmiling {
                 MubiShape(d: MubiArt.mouthSmile)
                     .stroke(MubiArt.ink,
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
@@ -838,6 +844,9 @@ final class CompanionController: NSObject {
     private var host: CompanionHostingView?
     private var moodResetTask: Task<Void, Never>?
     private var ambientTask: Task<Void, Never>?
+    private var ambientSince: ContinuousClock.Instant?
+    private var lastStretchAt: ContinuousClock.Instant?
+    private var lastYawnAt: ContinuousClock.Instant?
 
     // One short approach per real due cue is GONE with the 2026-11-15
     // contract: the invitation waits attached to the pet. No roaming timer.
@@ -887,6 +896,21 @@ final class CompanionController: NSObject {
         NotificationCenter.default.addObserver(
             self, selector: #selector(moveCommandArrived(_:)),
             name: .companionMoveCommand, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(accessibilityOptionsChanged(_:)),
+            name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
+            object: nil)
+    }
+
+    @objc private func accessibilityOptionsChanged(_ note: Notification) {
+        // A preference change is not a new health event. Stop immediately
+        // when motion is disabled and restart a fresh quiet interval when
+        // it is enabled, without ordering a hidden panel back on screen.
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            stopAmbient()
+        } else {
+            startAmbientIfEligible()
+        }
     }
 
     // The controller lives for the process lifetime (owned by the app
@@ -895,6 +919,8 @@ final class CompanionController: NSObject {
     // non-Sendable monitor state from a nonisolated deinit.
     deinit {
         NotificationCenter.default.removeObserver(self)
+        // The selector-based workspace observer is zeroing-weak on supported
+        // macOS versions; do not access main-actor workspace state in deinit.
     }
 
     // MARK: presentation
@@ -918,16 +944,22 @@ final class CompanionController: NSObject {
     /// expression derives from the invitation's kinds unless a short mood
     /// (held/done/...) is playing.
     func update(invitation: CompanionInvitation?, suspended: Bool) {
-        self.suspended = suspended
-        presentation.invitation = (suspended || invitation?.kinds.isEmpty != false)
+        let nextInvitation = (suspended || invitation?.kinds.isEmpty != false)
             ? nil : invitation
+        let becameSuspended = suspended && !self.suspended
+        let newCue = nextInvitation != nil && nextInvitation != presentation.invitation
+        self.suspended = suspended
+        presentation.invitation = nextInvitation
+        if becameSuspended || newCue { cancelPatMood() }
         settleBaseExpression()
         ensurePresented()
     }
 
     func setSuspended(_ enabled: Bool) {
+        let becameSuspended = enabled && !suspended
         suspended = enabled
         if enabled { presentation.invitation = nil }
+        if becameSuspended { cancelPatMood() }
         settleBaseExpression()
         ensurePresented()
     }
@@ -972,12 +1004,18 @@ final class CompanionController: NSObject {
     /// immediate repeats. Memory is ephemeral; petting never alters cues.
     func reactPat() {
         let now = ContinuousClock().now
-        let fresh = lastPatAt.map { $0.duration(to: now) >= .seconds(60) } ?? true
+        let elapsed = lastPatAt.map { $0.duration(to: now) }
+        // Do not restart a gesture faster than its short response envelope.
+        if let elapsed, elapsed < .milliseconds(650) { return }
+        let fresh = elapsed.map { $0 >= .seconds(60) } ?? true
         let selected: MubiExpression
         if fresh {
             selected = .happy
         } else {
-            let pool: [MubiExpression] = [.happy, .happy, .happy, .wink, .wink, .peek, .peek]
+            let close = elapsed.map { $0 < .seconds(5) } ?? false
+            let pool: [MubiExpression] = close
+                ? [.happy, .happy, .happy, .wink, .wink, .wink, .wink, .peek]
+                : [.happy, .happy, .happy, .wink, .wink, .peek, .peek]
             selected = pool.filter { $0 != lastPatExpression }.randomElement() ?? .happy
         }
         lastPatAt = now
@@ -990,7 +1028,22 @@ final class CompanionController: NSObject {
         react(.done)
     }
 
+    /// An incoming invitation or system suspension outranks an old pat.
+    /// Do not cancel a drag or a deliberate health acknowledgment.
+    private func cancelPatMood() {
+        switch presentation.expression {
+        case .happy, .wink, .peek:
+            moodResetTask?.cancel()
+            moodResetTask = nil
+            presentation.chat = false
+            presentation.expression = baseExpression
+        default:
+            break
+        }
+    }
+
     func hide() {
+        cancelPatMood()
         stopAmbient()
         proximityTask?.cancel()
         proximityTask = nil
@@ -1087,6 +1140,11 @@ final class CompanionController: NSObject {
     private func stopAmbient() {
         ambientTask?.cancel()
         ambientTask = nil
+        ambientSince = nil
+        lastStretchAt = nil
+        lastYawnAt = nil
+        presentation.idleYawn = false
+        presentation.idleStretch = 0
         presentation.idleBlink = false
         presentation.finAngle = 0
         presentation.soloFin = false
@@ -1096,14 +1154,36 @@ final class CompanionController: NSObject {
     private func startAmbientIfEligible() {
         guard ambientEligible else { stopAmbient(); return }
         guard ambientTask == nil else { return }
+        ambientSince = ContinuousClock().now
         ambientTask = Task { [weak self] in
             while !Task.isCancelled {
                 do { try await Task.sleep(nanoseconds: UInt64.random(in: 5...12) * 1_000_000_000) }
                 catch { return }
                 guard let self, !Task.isCancelled else { return }
                 guard self.ambientEligible else { self.stopAmbient(); return }
+                let now = ContinuousClock().now
+                let stretchReady = (self.ambientSince.map { $0.duration(to: now) >= .seconds(180) } ?? false) &&
+                    (self.lastStretchAt.map { $0.duration(to: now) >= .seconds(240) } ?? true)
                 let choice = Int.random(in: 0..<12)
-                if choice >= 8 && choice < 11 {
+                let yawnReady = (self.ambientSince.map { $0.duration(to: now) >= .seconds(480) } ?? false) &&
+                    (self.lastYawnAt.map { $0.duration(to: now) >= .seconds(360) } ?? true) &&
+                    (self.lastStretchAt.map { $0.duration(to: now) >= .seconds(30) } ?? true)
+                if yawnReady && Int.random(in: 0..<10) == 0 {
+                    self.lastYawnAt = now
+                    self.presentation.idleYawn = true
+                    do { try await Task.sleep(nanoseconds: 900_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    self.presentation.idleYawn = false
+                    guard self.ambientEligible else { self.stopAmbient(); return }
+                } else if stretchReady && Int.random(in: 0..<6) == 0 &&
+                    (self.lastYawnAt.map { $0.duration(to: now) >= .seconds(30) } ?? true) {
+                    self.lastStretchAt = now
+                    withAnimation(.easeInOut(duration: 0.45)) { self.presentation.idleStretch = 0.06 }
+                    do { try await Task.sleep(nanoseconds: 550_000_000) } catch { return }
+                    guard !Task.isCancelled else { return }
+                    guard self.ambientEligible else { self.stopAmbient(); return }
+                    withAnimation(.easeInOut(duration: 0.45)) { self.presentation.idleStretch = 0 }
+                } else if choice >= 8 && choice < 11 {
                     self.presentation.soloFin = choice == 10
                     withAnimation(.easeInOut(duration: 0.24)) { self.presentation.finAngle = 9 }
                     do { try await Task.sleep(nanoseconds: 240_000_000) } catch { return }
@@ -1303,6 +1383,7 @@ final class CompanionController: NSObject {
         switch event.type {
         case .leftMouseDown:
             presentation.keyboardFocusVisible = false
+            stopAmbient()
             dragStart = NSEvent.mouseLocation
             dragOrigin = panel.frame.origin
             dragging = false
@@ -1332,6 +1413,10 @@ final class CompanionController: NSObject {
             }
             dragStart = nil
             dragOrigin = nil
+            // A press can end without a button action (e.g. releasing outside
+            // the character). Resume quiet eligibility even in that case.
+            // A subsequent pat/menu action cancels this task as usual.
+            startAmbientIfEligible()
             return event
         default:
             return event
