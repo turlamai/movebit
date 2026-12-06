@@ -238,6 +238,28 @@
   (check-equal? (oh-outcomes oh)
                 '((sit self-reported-done) (water self-reported-done))))
 
+;; A voluntary eye-rest session must settle only micro, even when all three
+;; reminders share an ID. A duplicate completion must not alter the residual.
+(let ([oh (make-oh)])
+  (oh-step-minutes! oh 60)
+  (define o (orch-harness-o oh))
+  (define id (cue-record-id (oh-last-cue oh)))
+  (check-equal? (cue-record-kinds (orchestrator-find-cue o id))
+                '(sit water micro))
+  (check-equal? (orchestrator-acknowledge-cue! o id #:kinds '(micro))
+                '(micro))
+  (check-equal? (cue-record-kinds (orchestrator-find-cue o id)) '(sit water))
+  (check-equal? (h-session-ms (orch-harness-h oh)) (* 60 minute-ms))
+  (check-false (orchestrator-acknowledge-cue! o id #:kinds '(micro)))
+  (check-equal? (oh-outcomes oh) '((micro self-reported-done)))
+  ;; Switching to stretch settles sit, not water.
+  (check-equal? (orchestrator-acknowledge-cue! o id #:kinds '(sit)) '(sit))
+  (check-equal? (h-session-ms (orch-harness-h oh)) 0)
+  (check-equal? (cue-record-kinds (orchestrator-find-cue o id)) '(water))
+  (check-equal? (length (oh-open oh)) 1)
+  (check-equal? (oh-outcomes oh)
+                '((micro self-reported-done) (sit self-reported-done))))
+
 ;; Milestones fire at exactly 3/5/8 acknowledged sit cues per day. With the
 ;; fixed cadence a sit cue arrives every 50 active minutes; answering the
 ;; latest cue each time also settles the snowball.
@@ -510,3 +532,30 @@
 (check-true (should-celebrate? 8))
 (check-false (should-celebrate? 9))
 (check-false (should-celebrate? 0))
+
+;; Lock and Focus overlap: releasing either one alone never re-invites.
+(for ([focus-first? '(#t #f)])
+  (define oh (make-oh))
+  (define o (orch-harness-o oh))
+  (oh-step-minutes! oh 20)
+  (define id (cue-record-id (oh-last-cue oh)))
+  (orchestrator-cue-displayed! o id)
+  (orchestrator-set-system-inactive! o #t)
+  (check-equal? (cue-record-status (orchestrator-find-cue o id)) 'pending)
+  (orchestrator-cue-displayed! o id)
+  (check-equal? (cue-record-status (orchestrator-find-cue o id)) 'pending)
+  (orchestrator-set-quiet! o #t)
+  (oh-step-minutes! oh 60)
+  (check-equal? (length (oh-cues oh)) 1)
+  (if focus-first?
+      (orchestrator-set-quiet! o #f)
+      (orchestrator-set-system-inactive! o #f))
+  (check-equal? (length (oh-cues oh)) 1)
+  (if focus-first?
+      (orchestrator-set-system-inactive! o #f)
+      (orchestrator-set-quiet! o #f))
+  (check-equal? (length (oh-cues oh)) 2)
+  (check-equal? (length (oh-open oh)) 1)
+  (check-equal? (cue-record-kinds (oh-last-cue oh)) '(micro))
+  (orchestrator-set-system-inactive! o #f)
+  (check-equal? (length (oh-cues oh)) 2))

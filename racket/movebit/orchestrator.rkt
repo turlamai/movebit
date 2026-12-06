@@ -58,6 +58,7 @@
          orchestrator-abandon-cue!
          orchestrator-cue-displayed!
          orchestrator-set-quiet!
+         orchestrator-set-system-inactive!
          orchestrator-set-host-capability!
          orchestrator-pause-1h!
          orchestrator-resume!
@@ -121,10 +122,14 @@
 (define (effective-reduce-motion? o)
   (movebit-orchestrator-reduce-motion? o))
 
+(define (presentation-suppressed? o)
+  (or (movebit-orchestrator-quiet? o)
+      (scheduler-system-inactive? (movebit-orchestrator-scheduler o))))
+
 (define (plan-for o kinds)
   (plan-companion-cue
    kinds
-   #:quiet? (movebit-orchestrator-quiet? o)
+   #:quiet? (presentation-suppressed? o)
    #:surface-supported? (movebit-orchestrator-surface-supported? o)
    #:reduce-motion? (effective-reduce-motion? o)))
 
@@ -341,7 +346,7 @@
   ;; UI delivery acknowledgments can arrive after a user has entered Focus.
   ;; The character has already been withdrawn, so a late report must not
   ;; consume the deferred invitation or mark a hidden notice as presented.
-  (when (and (not (movebit-orchestrator-quiet? o))
+  (when (and (not (presentation-suppressed? o))
              record (eq? (cue-record-status record) 'pending))
     (set-status! o record 'displayed)))
 
@@ -353,8 +358,18 @@
 (define (orchestrator-set-quiet! o enabled?)
   (unless (boolean? enabled?)
     (raise-argument-error 'orchestrator-set-quiet! "boolean?" enabled?))
-  (define was (movebit-orchestrator-quiet? o))
+  (define was (presentation-suppressed? o))
   (set-movebit-orchestrator-quiet?! o enabled?)
+  (reconcile-presentation! o was))
+
+(define (orchestrator-set-system-inactive! o inactive?)
+  (define was (presentation-suppressed? o))
+  (scheduler-set-system-inactive! (movebit-orchestrator-scheduler o) inactive?)
+  (reconcile-presentation! o was))
+
+;; Both independent suppressors must clear before re-inviting.
+(define (reconcile-presentation! o was)
+  (define enabled? (presentation-suppressed? o))
   (when (and (not was) enabled?)
     (for ([c (in-list (filter open? (movebit-orchestrator-cues o)))])
       (when (eq? (cue-record-status c) 'displayed)
@@ -395,7 +410,7 @@
 (define (expire-stale-cues! o)
   (define now ((movebit-orchestrator-now o)))
   (for ([c (in-list (filter open? (movebit-orchestrator-cues o)))])
-    (unless (and (movebit-orchestrator-quiet? o)
+    (unless (and (presentation-suppressed? o)
                  (eq? (cue-record-status c) 'pending))
       (when (>= (- now (cue-record-created-ms c)) ledger-expiry-ms)
         (set-status! o c 'expired)))))

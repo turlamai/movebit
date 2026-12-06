@@ -76,7 +76,7 @@
   (scheduler-tick! (harness-scheduler h)))
 
 ;; Advance the clock in small ticks, like the real 30-second UI timer would
-;; (single big steps get clamped by design, mirroring system-sleep handling).
+;; (unobserved long gaps are discarded, mirroring system-sleep handling).
 (define (h-step-minutes! h total [step 5])
   (let loop ([remaining (* total minute-ms)]
              [step-ms (* step minute-ms)])

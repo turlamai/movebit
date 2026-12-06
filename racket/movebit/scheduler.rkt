@@ -30,6 +30,8 @@
          micro-cycle-ms
          snooze-ms
          scheduler-tick!
+         scheduler-set-system-inactive!
+         scheduler-system-inactive?
          scheduler-pause-for!
          scheduler-resume!
          scheduler-end-session!
@@ -54,6 +56,7 @@
    water-accum-ms
    micro-accum-ms
    session-accum-ms
+   system-inactive      ; independent of the user's timed pause
    paused-until-ms      ; #f or integer-ms
    stats                ; day-stats (immutable, replaced on day roll)
    restored-for         ; #f or date key (RestoreToday idempotence)
@@ -75,7 +78,7 @@
 (define (fresh-stats key)
   (day-stats key 0 0 0 0 0))
 
-(define max-tick-delta-ms (* 10 60 1000)) ; system sleep / VM suspend clamp
+(define max-tick-delta-ms (* 10 60 1000)) ; unobserved interval threshold
 
 (define minute-ms 60000)
 
@@ -105,6 +108,7 @@
                      #f
                      0 0 0 0
                      #f
+                     #f
                      (fresh-stats (ms->date-key (now)))
                      #f
                      on-reminder
@@ -125,6 +129,21 @@
 ;; Continuous active work since the last real break/pause/day boundary.
 (define (scheduler-current-session-active-time-ms s)
   (max 0 (movebit-scheduler-session-accum-ms s)))
+
+(define (scheduler-system-inactive? s)
+  (movebit-scheduler-system-inactive s))
+
+;; Native hosts will supply the combined lock/suspend state. Duplicate
+;; notifications are harmless; neither transition changes the user's pause.
+(define (scheduler-set-system-inactive! s inactive?)
+  (unless (boolean? inactive?)
+    (raise-argument-error 'scheduler-set-system-inactive! "boolean?" inactive?))
+  (unless (eq? inactive? (scheduler-system-inactive? s))
+    (set-movebit-scheduler-system-inactive! s inactive?)
+    (set-movebit-scheduler-last-tick-ms! s ((movebit-scheduler-now s)))
+    (set-movebit-scheduler-session-accum-ms! s 0)
+    (reset-cycles! s)
+    (set-movebit-scheduler-was-away! s #f)))
 
 (define (scheduler-paused? s)
   (define until (movebit-scheduler-paused-until-ms s))
@@ -199,17 +218,27 @@
              (set-movebit-scheduler-last-tick-ms! s paused-until))
            (set-movebit-scheduler-paused-until-ms! s #f)]))
 
-  (unless (movebit-scheduler-paused-until-ms s)
+  (when (scheduler-system-inactive? s)
+    (set-movebit-scheduler-last-tick-ms! s now))
+  (unless (or (scheduler-system-inactive? s)
+              (movebit-scheduler-paused-until-ms s))
     (define raw-delta (- now (movebit-scheduler-last-tick-ms s)))
     (define delta
       (cond [(< raw-delta 0) 0]            ; clock stepped backwards
-            [(> raw-delta max-tick-delta-ms) max-tick-delta-ms]
+            [(> raw-delta max-tick-delta-ms) 0] ; unobserved sleep/suspend gap
             [else raw-delta]))
     (set-movebit-scheduler-last-tick-ms! s now)
 
     (define idle ((movebit-scheduler-idle s)))
     (define away (and idle (>= idle away-threshold-seconds)))
     (cond
+      [(> raw-delta max-tick-delta-ms)
+       ;; A long observation gap is not evidence of active work. Restart
+       ;; the continuous session and cadence rather than issuing a stale
+       ;; reminder immediately on wake. Preserve already recorded totals.
+       (set-movebit-scheduler-session-accum-ms! s 0)
+       (reset-cycles! s)
+       (set-movebit-scheduler-was-away! s (and away #t))]
       [away
        (unless (movebit-scheduler-was-away s)
          ;; The continuous-work session ends as soon as a real away interval
@@ -307,14 +336,15 @@
              (string=? (day-stats-date-key stats) today)
              (not (string=? today (or (movebit-scheduler-restored-for s) ""))))
     (set-movebit-scheduler-restored-for! s today)
-    ;; Counters ADD onto the restored morning; LongestSession REPLACES, since
-    ;; the persisted value is already the day's peak (port of RestoreToday).
+    ;; Counters ADD onto the restored morning; longest session takes the
+    ;; maximum so a delayed restore cannot erase a newer observed peak.
     (set-movebit-scheduler-stats!
      s
      (day-stats (day-stats-date-key stats)
                 (+ (day-stats-active-ms stats)
                    (* (max 0 (day-record-active-minutes record)) minute-ms))
-                (* (max 0 (day-record-longest-session-minutes record)) minute-ms)
+                (max (day-stats-longest-session-ms stats)
+                     (* (max 0 (day-record-longest-session-minutes record)) minute-ms))
                 (+ (day-stats-sit-reminders stats)
                    (max 0 (day-record-sit-breaks record)))
                 (+ (day-stats-water-reminders stats)

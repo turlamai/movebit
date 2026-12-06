@@ -78,13 +78,33 @@
   (h-step-minutes! h 10)
   (check-equal? (h-active-ms h) (* 10 minute-ms))
   (check-equal? (day-stats-sit-reminders (h-stats h)) 0)
-  (check-equal? (day-stats-water-reminders (h-stats h)) 0))
+  ;; The first five-minute sample includes the unobserved 14h gap and is
+  ;; discarded. The next 60 observed minutes span midnight: cadence persists
+  ;; across rollover, so water fires in the new day's statistics.
+  (check-equal? (day-stats-water-reminders (h-stats h)) 1))
 
-;; Huge_delta_is_clamped
+;; An unobserved suspend gap cannot be counted as active work or trigger
+;; a stale reminder. A fresh cadence begins on the next observed tick.
 (let ([h (make-harness)])
+  (h-step-minutes! h 15)
   (h-step! h (* 3 60 minute-ms))
-  (check-equal? (h-active-ms h) (* 10 minute-ms))
-  (check-equal? (h-fired h) '()))
+  (check-equal? (h-active-ms h) (* 15 minute-ms))
+  (check-equal? (h-session-ms h) 0)
+  (check-equal? (h-sit-cycle-ms h) 0)
+  (check-equal? (h-fired h) '())
+  (h-step-minutes! h 19 1)
+  (check-equal? (h-fired h) '())
+  (h-step-minutes! h 1 1)
+  (check-equal? (h-fired-kinds h) '(micro))
+  (check-equal? (h-active-ms h) (* 35 minute-ms)))
+
+;; Unknown idle status after a long gap is not evidence of active time.
+(let ([h (make-harness)])
+  (h-set-idle! h #f)
+  (h-step! h (+ max-tick-delta-ms 1))
+  (check-equal? (h-active-ms h) 0)
+  (h-step! h 30000)
+  (check-equal? (h-active-ms h) 30000))
 
 ;; Null_idle_provider_degrades_to_natural_time
 (let ([h (make-harness)])
@@ -112,14 +132,14 @@
 ;; Day_rollover_archives_the_closing_day_and_resets
 (let ([h (make-harness)])
   (h-advance! h (* 14 60 minute-ms))
-  (scheduler-tick! (h-scheduler h)) ; 14h delta clamps to 10 minutes
+  (scheduler-tick! (h-scheduler h)) ; unobserved 14h gap contributes nothing
   (h-step-minutes! h 55)
   (h-step-minutes! h 10)
   ;; roll happened on the first step across midnight; the closing day is
   ;; archived BEFORE the reset (day-completed fires first)
   (define archives (h-day-completed h))
   (check-equal? (length archives) 1)
-  (check-equal? (day-stats-active-ms (car archives)) (* 65 minute-ms))
+  (check-equal? (day-stats-active-ms (car archives)) (* 55 minute-ms))
   (check-equal? (h-active-ms h) (* 10 minute-ms)))
 
 ;; A_self_reported_stand_up_ends_the_continuous_session_but_not_the_cycles
@@ -151,3 +171,50 @@
   (scheduler-restore-today! (h-scheduler h) (day-record 120 2 3 4 55 (hasheq)))
   (check-equal? (h-active-ms h) (* 120 minute-ms))
   (check-equal? (day-stats-sit-reminders (h-stats h)) 2))
+
+;; A delayed same-day restore must never erase an already observed peak.
+(let ([h (make-harness)])
+  (h-step-minutes! h 15)
+  (scheduler-restore-today! (h-scheduler h) (day-record 30 0 0 0 10 (hasheq)))
+  (check-equal? (h-active-ms h) (* 45 minute-ms))
+  (check-equal? (h-longest-ms h) (* 15 minute-ms))
+  (check-equal? (h-session-ms h) (* 15 minute-ms)))
+
+;; System inactivity is independent of pause, including short sleep or lock
+;; intervals that the observation-gap heuristic cannot detect.
+(let ([h (make-harness)])
+  (define s (h-scheduler h))
+  (h-step-minutes! h 15)
+  (scheduler-set-system-inactive! s #t)
+  (h-step-minutes! h 3 1)
+  (check-true (scheduler-system-inactive? s))
+  (check-equal? (h-active-ms h) (* 15 minute-ms))
+  (check-equal? (h-session-ms h) 0)
+  (scheduler-set-system-inactive! s #f)
+  (h-step-minutes! h 10)
+  (scheduler-set-system-inactive! s #f) ; duplicate wake must not reset cadence
+  (h-step-minutes! h 10)
+  (check-equal? (h-fired-kinds h) '(micro))
+  (check-equal? (h-active-ms h) (* 35 minute-ms)))
+
+(let ([h (make-harness)])
+  (define s (h-scheduler h))
+  (scheduler-pause-for! s (* 60 minute-ms))
+  (scheduler-set-system-inactive! s #t)
+  (h-step-minutes! h 5)
+  (scheduler-set-system-inactive! s #f)
+  (check-true (h-paused? h))
+  (h-step-minutes! h 55)
+  (check-false (h-paused? h))
+  (check-equal? (h-active-ms h) 0))
+
+(let ([h (make-harness)])
+  (define s (h-scheduler h))
+  (scheduler-pause-for! s (* 60 minute-ms))
+  (scheduler-set-system-inactive! s #t)
+  (h-step-minutes! h 65)
+  (check-false (h-paused? h))
+  (check-equal? (h-active-ms h) 0)
+  (scheduler-set-system-inactive! s #f)
+  (h-step! h 30000)
+  (check-equal? (h-active-ms h) 30000))

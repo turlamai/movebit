@@ -24,6 +24,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <random>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -214,7 +215,7 @@ struct MubiCompanion {
   std::vector<std::string> kind_symbols;         // wire strings, same order
   std::vector<bool> kind_checked;                // all true on rebuild
   bool partial_expanded = false;
-  int act = 0;  // 0 none, 1 roll, 2 squish, 3 teary, 4 hop
+  int act = 0;  // 0 none, 1 roll, 2 squish, 4 hop, 5 blink, 6 fin sway, 7 solo fin, 8 tilt
   double act_progress = 0.0;
   double act_total_ticks = 1.0;
   double act_side = 1.0;
@@ -334,17 +335,15 @@ struct MubiCompanion {
     mubi_trace("dismiss:enter");
     StopVisit();
     StopProximity();
+    StopPlay();
+    if (pat_timer) pat_timer.Stop();
+    if (anim_timer) anim_timer.Stop();
+    if (label_timer) label_timer.Stop();
     if (hwnd != nullptr) {
       ::DestroyWindow(hwnd);
       hwnd = nullptr;
     }
-    if (pat_timer) pat_timer.Stop();
     pat_expression = 0;
-    if (anim_timer) anim_timer.Stop();
-    if (label_timer) label_timer.Stop();
-    if (act_timer) act_timer.Stop();
-    if (play_timer) play_timer.Stop();
-    if (proximity_timer) proximity_timer.Stop();
     alpha_size = SIZE{0, 0};
     rendered_menu_rect = RECT{};
     menu_hover = false;
@@ -375,7 +374,13 @@ struct MubiCompanion {
                       pat_expression == 3 ? "pet.caption.peek" : nullptr;
     return key ? std::wstring(winrt::to_hstring(l10n::t(key))) : current_message;
   }
-  unsigned pat_count = 0;
+  int last_pat_expression_ = 0;
+  ULONGLONG last_pat_at_ = 0;
+  ULONGLONG ambient_since_ = 0;
+  ULONGLONG last_stretch_at_ = 0;
+  ULONGLONG last_yawn_at_ = 0;
+  ULONGLONG last_motion_check_at_ = 0;
+  std::mt19937 pat_random_{std::random_device{}()};
   int pat_expression = 0;
   Microsoft::UI::Dispatching::DispatcherQueueTimer pat_timer{nullptr};
   bool menu_hover = false;
@@ -407,6 +412,7 @@ struct MubiCompanion {
     if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE ||
                                  (w & 0xFFF0) == SC_SIZE)) return 0;
     if (msg == WM_LBUTTONDOWN && self->PixelOpaque(local.x, local.y)) {
+      self->StopPlay();
       self->press_active = true;
       self->press_local = local;
       self->press_pet = ::PtInRect(&self->rendered_pet_rect, local) != FALSE;
@@ -451,6 +457,7 @@ struct MubiCompanion {
         }
         self->Render(self->anim_state, self->current_message);
       }
+      self->SchedulePlay(self->attending);
       return 0;
     }
     if (msg == WM_CAPTURECHANGED || msg == WM_CANCELMODE) {
@@ -463,6 +470,7 @@ struct MubiCompanion {
       if (msg == WM_CANCELMODE && ::GetCapture() == h) ::ReleaseCapture();
       if (was_dragging) self->SavePlacement();
       self->Render(self->anim_state, self->current_message);
+      self->SchedulePlay(self->attending);
       return 0;
     }
     return ::DefWindowProcW(h, msg, w, l);
@@ -941,16 +949,20 @@ struct MubiCompanion {
       // a glass-press squishes, a hop lifts — single-bump transforms.
       double const act_q =
           std::sin(std::min(1.0, act_progress) * 3.14159265358979);
-      if (act == 1) {
+      if (act == 1 || act == 8) {
         graphics.TranslateTransform(60.0f, 128.0f);
         graphics.RotateTransform(
-            static_cast<float>(14.0 * act_q * act_side));
+            static_cast<float>((act == 8 ? 4.0 : 14.0) * act_q * act_side));
         graphics.TranslateTransform(-60.0f, -128.0f);
       } else if (act == 2) {
         graphics.TranslateTransform(60.0f, 128.0f);
         graphics.ScaleTransform(static_cast<float>(1.0 + 0.08 * act_q),
                                 static_cast<float>(1.0 - 0.10 * act_q));
         graphics.TranslateTransform(-60.0f, -128.0f);
+      } else if (act == 9) {
+        graphics.TranslateTransform(60.0f, 124.0f);
+        graphics.ScaleTransform(1.0f, static_cast<float>(1.0 + 0.06 * act_q));
+        graphics.TranslateTransform(-60.0f, -124.0f);
       } else if (act == 4) {
         graphics.TranslateTransform(0.0f, static_cast<float>(-4.0 * act_q));
       }
@@ -986,17 +998,28 @@ struct MubiCompanion {
             "M 52 24 C 47 13, 40 7, 32 6 C 30 14, 36 23, 45 27 "
             "C 48 28.2, 51 26.5, 52 24 Z", true, fin);
         Gdiplus::SolidBrush brush(argb(255, fin_hex));
+        Gdiplus::Matrix fin_transform;
+        if (act == 6 || act == 7) {
+          fin_transform.RotateAt(static_cast<float>((pat_expression == 2 ? 5.0 : pat_expression == 1 ? 8.0 : 9.0) * act_q), Gdiplus::PointF(48, 24));
+          fin.Transform(&fin_transform);
+        }
         graphics.FillPath(&brush, &fin);
         Gdiplus::GraphicsPath fin2;
         parse_path(
             "M 74 23 C 71 14, 66.5 8, 60.5 6 C 58.5 13, 62.5 21.5, 70 25 "
             "C 72.3 25.9, 73.8 25, 74 23 Z", true, fin2);
+        if (act == 6) {
+          Gdiplus::Matrix right_transform;
+          right_transform.RotateAt(static_cast<float>((pat_expression == 1 ? -4.4 : -5.0) * act_q), Gdiplus::PointF(71, 24));
+          fin2.Transform(&right_transform);
+        }
         graphics.FillPath(&brush, &fin2);
         Gdiplus::GraphicsPath shade;
         parse_path(
             "M 48 22 C 44.5 15.5, 39.5 10.5, 34.5 8.5 "
             "C 33.5 13.5, 38 20.5, 45 24.5 Z", true, shade);
         Gdiplus::SolidBrush shade_brush(argb(90, shadow_hex));
+        if (act == 6 || act == 7) shade.Transform(&fin_transform);
         graphics.FillPath(&shade_brush, &shade);
       }
 
@@ -1036,10 +1059,10 @@ struct MubiCompanion {
         Gdiplus::SolidBrush eye_brush(argb(255, ink_hex));
         graphics.FillEllipse(
             &eye_brush, static_cast<float>(cx - 3),
-            static_cast<float>(cy - 4), 6.0f, 8.0f);
+            static_cast<float>(cy - 3.6), 6.0f, 7.2f);
         Gdiplus::SolidBrush catchlight(argb(217, "#FFFFFF"));
         graphics.FillEllipse(&catchlight, static_cast<float>(cx - 1.9),
-                             static_cast<float>(cy - 2.9), 1.7f, 1.7f);
+                             static_cast<float>(cy - 2.5), 1.7f, 1.7f);
       };
       auto closed_arc = [&](char const* d) {
         Gdiplus::GraphicsPath arc;
@@ -1064,7 +1087,12 @@ struct MubiCompanion {
         eye(49.5, 64);
         eye(76.5, 64);
         closed_arc("M 59 77 C 61 78.4, 63 78.4, 65 77");
-      } else if (resting) {
+      } else if (act == 10 && act_progress < 1.0) {
+        closed_arc("M 43 65 C 45 68, 48 68, 50 65");
+        closed_arc("M 70 65 C 72 68, 75 68, 77 65");
+        Gdiplus::SolidBrush mouth(argb(255, ink_hex));
+        graphics.FillEllipse(&mouth, 57.0f, 74.0f, 6.0f, 8.0f);
+      } else if (resting || (act == 5 && act_progress < 1.0)) {
         closed_arc("M 43 65 C 45 68, 48 68, 50 65");
         closed_arc("M 70 65 C 72 68, 75 68, 77 65");
         // A tiny relaxed mouth keeps the resting face expressive.
@@ -1079,9 +1107,7 @@ struct MubiCompanion {
         closed_arc("M 57.5 77 C 59 78.4, 61 78.4, 62.5 77");
       }
       // Gentle cheek color; no pleading tears for ordinary companionship.
-      Gdiplus::SolidBrush blush(argb(
-          smiling || state == MubiState::Water || pat_expression == 1 || pat_expression == 2
-              ? 153 : 71, "#E79E88"));
+      Gdiplus::SolidBrush blush(argb((smiling || state == MubiState::Water || pat_expression == 1 || pat_expression == 2) ? 153 : 71, "#E8A99D"));
       graphics.FillEllipse(&blush, 29.0f, 73.5f, 14.0f, 7.0f);
       graphics.FillEllipse(&blush, 78.0f, 73.5f, 14.0f, 7.0f);
 
@@ -1752,12 +1778,24 @@ struct MubiCompanion {
   // (~100 ms) of the cursor leaving the character.
   void StartProximity() {
     if (proximity_timer) {
-      proximity_timer.Start();
+      if (!proximity_timer.IsRunning()) proximity_timer.Start();
       return;
     }
     proximity_timer = make_timer(std::chrono::milliseconds(100), true,
                                  [this] {
-      if (hwnd == nullptr || dragging || press_active || menu_tracking) return;
+      if (hwnd == nullptr) {
+        if (proximity_timer) proximity_timer.Stop();
+        return;
+      }
+      if (dragging || press_active || menu_tracking) return;
+      // Reuse the existing visible-only poll, at most once per second.
+      // With animations disabled there may be no ambient timer left to
+      // discover that the system preference has been enabled again.
+      auto const now = ::GetTickCount64();
+      if (now - last_motion_check_at_ >= 1000) {
+        last_motion_check_at_ = now;
+        RefreshAmbientMotionPreference();
+      }
       POINT cursor{};
       if (!::GetCursorPos(&cursor)) return;
       RECT rect{};
@@ -1789,9 +1827,29 @@ struct MubiCompanion {
   void ReactPat() {
     // Reaction is independent of the pending reminder and its lifetime.
     if (hwnd == nullptr) return;
-    pat_expression = static_cast<int>(pat_count++ % 3) + 1;
+    auto const now = ::GetTickCount64();
+    if (last_pat_expression_ != 0 && now - last_pat_at_ < 650) return;
+    if (last_pat_expression_ == 0 || now - last_pat_at_ >= 60000) {
+      pat_expression = 1;
+    } else {
+      std::vector<int> candidates;
+      bool const close = now - last_pat_at_ < 5000;
+      auto const pool = close ? std::vector<int>{1, 1, 1, 2, 2, 2, 2, 3}
+                              : std::vector<int>{1, 1, 1, 2, 2, 3, 3};
+      for (int choice : pool)
+        if (choice != last_pat_expression_) candidates.push_back(choice);
+      std::uniform_int_distribution<size_t> pick(0, candidates.size() - 1);
+      pat_expression = candidates[pick(pat_random_)];
+    }
+    last_pat_expression_ = pat_expression;
+    last_pat_at_ = now;
     StopPlay();
     Render(anim_state, current_message);
+    BOOL allowed = TRUE;
+    if (!quiet && motion != "still" &&
+        !(::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed)) {
+      StartAct(pat_expression == 3 ? 8 : pat_expression == 2 ? 7 : 6, attending);
+    }
     if (!pat_timer) {
       pat_timer = make_timer(std::chrono::milliseconds(4000), false, [this] {
         pat_expression = 0;
@@ -1806,14 +1864,24 @@ struct MubiCompanion {
   }
 
   void StartAct(int kind, bool /*attending*/) {
+    if (hwnd == nullptr) return;
     if (act_timer) act_timer.Stop();
     act = kind;
-    act_side = (::GetTickCount64() % 2) == 0 ? 1.0 : -1.0;
+    act_side = kind == 8 ? 1.0 : (std::uniform_int_distribution<int>(0, 1)(pat_random_) == 0 ? 1.0 : -1.0);
     act_progress = 0.0;
-    act_total_ticks = 600.0 / 33.0 + 1.0;
+    act_total_ticks = (kind == 5 ? 180.0 : kind == 9 ? 1000.0 : kind == 10 ? 900.0 : 600.0) / 33.0 + 1.0;
     if (!act_timer) {
       act_timer = make_timer(std::chrono::milliseconds(33), true,
                              [this] {
+        if (hwnd == nullptr) { StopPlay(); return; }
+        BOOL allowed = TRUE;
+        if (quiet || motion == "still" || (attending && !pat_expression) || press_active || dragging || menu_tracking ||
+            (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed)) {
+          StopPlay();
+          Render(anim_state, current_message);
+          SchedulePlay(this->attending);
+          return;
+        }
         act_progress = std::min(
             1.0, act_progress + 1.0 / act_total_ticks);
         Render(anim_state, current_message);
@@ -1828,9 +1896,27 @@ struct MubiCompanion {
     act_timer.Start();
   }
 
+  void RefreshAmbientMotionPreference() {
+    if (hwnd == nullptr || quiet || motion == "still" ||
+        attending || anim_state != MubiState::Idle || pat_expression) return;
+    BOOL allowed = TRUE;
+    if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) {
+      if (ambient_since_ || act || (play_timer && play_timer.IsRunning())) {
+        StopPlay();
+        Render(anim_state, current_message);
+      }
+      return;
+    }
+    // Never restart the random wait or a gesture already in progress.
+    if (!(play_timer && play_timer.IsRunning()) &&
+        !(act_timer && act_timer.IsRunning())) {
+      SchedulePlay(false);
+    }
+  }
+
   void SchedulePlay(bool attending) {
     if (play_timer) play_timer.Stop();
-    if (motion == "still" || quiet) return;
+    if (hwnd == nullptr || motion == "still" || quiet || attending || pat_expression || anim_state != MubiState::Idle) return;
     BOOL client_animation_enabled = TRUE;
     if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
                                 &client_animation_enabled, 0) &&
@@ -1838,20 +1924,34 @@ struct MubiCompanion {
       return;
     }
     if (attending != this->attending) return;
-    auto const ms = static_cast<int>(
-        attending ? 13000 + (::GetTickCount64() % 7000)
-                  : 12000 + (::GetTickCount64() % 10000));
+    if (!ambient_since_) ambient_since_ = ::GetTickCount64();
+    auto const ms = std::uniform_int_distribution<int>(5000, 12000)(pat_random_);
     if (!play_timer) {
       play_timer = make_timer(std::chrono::milliseconds(ms), false,
                               [this] {
         if (play_timer) play_timer.Stop();
-        if (motion == "still" || quiet) {
+        if (hwnd == nullptr || motion == "still" || quiet) {
           return;
         }
-        int const kind = this->attending
-            ? static_cast<int>(::GetTickCount64() % 2) + 1
-            : (::GetTickCount64() % 2 == 0 ? 4 : 1);
-        StartAct(kind, this->attending);
+        if (this->attending || anim_state != MubiState::Idle || pat_expression || dragging || press_active || menu_tracking) {
+          SchedulePlay(this->attending);
+          return;
+        }
+        BOOL allowed = TRUE;
+        if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) return;
+        int const choice = std::uniform_int_distribution<int>(0, 11)(pat_random_);
+        auto const now = ::GetTickCount64();
+        bool const yawn = ambient_since_ && now - ambient_since_ >= 480000 &&
+            (!last_yawn_at_ || now - last_yawn_at_ >= 360000) &&
+            (!last_stretch_at_ || now - last_stretch_at_ >= 30000) &&
+            std::uniform_int_distribution<int>(0, 9)(pat_random_) == 0;
+        bool const stretch = !yawn && (!last_yawn_at_ || now - last_yawn_at_ >= 30000) && ambient_since_ && now - ambient_since_ >= 180000 &&
+            (!last_stretch_at_ || now - last_stretch_at_ >= 240000) &&
+            std::uniform_int_distribution<int>(0, 5)(pat_random_) == 0;
+        int const kind = yawn ? 10 : stretch ? 9 : choice < 8 ? 5 : choice < 10 ? 6 : choice == 10 ? 7 : 8;
+        if (stretch) last_stretch_at_ = now;
+        if (yawn) last_yawn_at_ = now;
+        StartAct(kind, false);
       });
     }
     play_timer.Interval(std::chrono::milliseconds(ms));
@@ -1859,6 +1959,9 @@ struct MubiCompanion {
   }
 
   void StopPlay() {
+    ambient_since_ = 0;
+    last_stretch_at_ = 0;
+    last_yawn_at_ = 0;
     if (play_timer) play_timer.Stop();
     if (act_timer) act_timer.Stop();
     act = 0;

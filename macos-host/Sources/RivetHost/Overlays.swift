@@ -23,16 +23,16 @@ final class MicroPanelController: ObservableObject {
 
     /// Acknowledges the cue matching the running kind (eyes→micro,
     /// stretch→sit); no open cue of that kind = nothing is recorded.
-    var onDone: ((Int64) -> Void)?
+    var onDone: ((Int64, String) -> Void)?
     /// 先收起来 / Esc / window close: a deliberate stop, not a completion.
-    var onHide: ((Int64) -> Void)?
 
     private var panel: NSPanel?
     private var generation = 0
     private var keyMonitor: Any?
     /// Open cue ids by kind symbol ("sit"/"water"/"micro") at show time.
     private var cueIds: [String: Int64] = [:]
-    private var deadline: Date = .distantFuture
+    private let clock = ContinuousClock()
+    private var deadline: ContinuousClock.Instant?
     private var ticker: Task<Void, Never>?
 
     /// Duration per kind (contract: 20-second eyes / 2-minute stretch; the
@@ -79,14 +79,17 @@ final class MicroPanelController: ObservableObject {
         phase = .running
         remaining = seconds
         progress = 1
-        deadline = Date().addingTimeInterval(TimeInterval(seconds))
+        deadline = clock.now.advanced(by: .seconds(seconds))
+        generation += 1
         let current = generation
         ticker?.cancel()
         ticker = Task { [weak self] in
             while let self, current == self.generation, !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 250_000_000)
-                guard current == self.generation else { return }
-                let left = Int64(max(0, self.deadline.timeIntervalSinceNow.rounded()))
+                guard current == self.generation, !Task.isCancelled,
+                      let deadline = self.deadline else { return }
+                let delta = self.clock.now.duration(to: deadline).components
+                let left = max(0, delta.seconds + (delta.attoseconds > 0 ? 1 : 0))
                 if left != self.remaining {
                     self.remaining = left
                     self.progress =
@@ -104,6 +107,7 @@ final class MicroPanelController: ObservableObject {
 
     /// 停止计时: back to the invite, nothing recorded.
     func stopTimer() {
+        generation += 1
         ticker?.cancel()
         phase = .invite
         remaining = seconds
@@ -119,16 +123,16 @@ final class MicroPanelController: ObservableObject {
     func finish() {
         ticker?.cancel()
         let id = currentCueId
+        let kind = isEyes ? "micro" : "sit"
         closePanel()
-        if let id { onDone?(id) }
+        if let id, id != 0 { onDone?(id, kind) }
     }
 
     /// 先收起来 / Esc / close: deliberate stop, never a completion.
     func tuckAway() {
         ticker?.cancel()
-        let id = currentCueId
+        // Preserve pending invitations, including other merged kinds.
         closePanel()
-        if let id { onHide?(id) }
     }
 
     /// 改为 20 秒护眼 / 改为 2 分钟拉伸: invite-state kind switch.
