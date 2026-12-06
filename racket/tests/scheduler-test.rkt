@@ -57,6 +57,36 @@
   (check-false (h-paused? h))
   (check-equal? (h-active-ms h) (* 15 minute-ms)))
 
+;; A long unobserved interval must not become active merely because the
+;; pause deadline is near its end. Restart the cadence after the gap.
+(let ([h (make-harness)])
+  (h-step-minutes! h 19 1)
+  (scheduler-pause-for! (h-scheduler h) (* 60 minute-ms))
+  (h-step! h (* 61 minute-ms))
+  (check-false (h-paused? h))
+  (check-equal? (h-active-ms h) (* 19 minute-ms))
+  (check-equal? (h-session-ms h) 0)
+  (check-equal? (h-sit-cycle-ms h) 0)
+  (check-equal? (h-fired h) '())
+  (h-step-minutes! h 19 1)
+  (check-equal? (h-fired h) '())
+  (h-step-minutes! h 1 1)
+  (check-equal? (h-fired-kinds h) '(micro)))
+
+;; A genuinely observed short tick crossing the deadline still counts
+;; exactly the active portion after expiry and preserves reminder cadence.
+(let ([h (make-harness)])
+  (h-step-minutes! h 19 1)
+  (scheduler-pause-for! (h-scheduler h) (* 60 minute-ms))
+  (h-step-minutes! h 59 1)
+  (h-step! h 90000)
+  (check-false (h-paused? h))
+  (check-equal? (h-active-ms h) (+ (* 19 minute-ms) 30000))
+  (check-equal? (h-session-ms h) 30000)
+  (check-equal? (h-fired h) '())
+  (h-step! h 30000)
+  (check-equal? (h-fired-kinds h) '(micro)))
+
 ;; Snooze_re_fires_after_the_fixed_delay (10 minutes of active time)
 (let ([h (make-harness)])
   (h-step-minutes! h 50)
