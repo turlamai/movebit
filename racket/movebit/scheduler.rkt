@@ -204,6 +204,10 @@
 ;; Advance the state machine. The backend drives this from a 30 s tick thread.
 (define (scheduler-tick! s)
   (define now ((movebit-scheduler-now s)))
+  ;; Measure the observation gap before pause expiry can advance last-tick
+  ;; to its deadline. Otherwise a long unobserved sleep ending shortly
+  ;; after that deadline appears to be a short, active sample.
+  (define observation-gap (- now (movebit-scheduler-last-tick-ms s)))
   (roll-day-if-needed! s now)
 
   ;; Pause handling: while paused nothing accumulates. A pause may expire
@@ -232,7 +236,7 @@
     (define idle ((movebit-scheduler-idle s)))
     (define away (and idle (>= idle away-threshold-seconds)))
     (cond
-      [(> raw-delta max-tick-delta-ms)
+      [(> observation-gap max-tick-delta-ms)
        ;; A long observation gap is not evidence of active work. Restart
        ;; the continuous session and cadence rather than issuing a stale
        ;; reminder immediately on wake. Preserve already recorded totals.
