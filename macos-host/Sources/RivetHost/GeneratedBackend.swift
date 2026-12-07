@@ -7,7 +7,7 @@ public enum RivetGeneratedConfig {
     public static let moduleName = "backend"
     public static let entryName = "start"
     public static let displayName = "MoveBit"
-    public static let version = "0.1.1"
+    public static let version = "0.1.2"
     public static let build: Int64 = 1
     public static let identifier = "site.jrtx.movebit"
     public static let releaseChannel = "stable"
@@ -298,6 +298,10 @@ public struct RivetAPI: Sendable {
     public func acknowledge_cue(id: Int64) async throws -> Void {
         let rivetResult = try await client.call("acknowledge-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
+    }
+    public func acknowledge_cue_confirmed(id: Int64, kinds: [RivetTypes.ReminderKind]) async throws -> [RivetTypes.ReminderKind] {
+        let rivetResult = try await client.call("acknowledge-cue-confirmed", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
+        return try decode__List_ReminderKind_(rivetResult)
     }
     public func acknowledge_cue_kinds(id: Int64, kinds: [RivetTypes.ReminderKind]) async throws -> Void {
         let rivetResult = try await client.call("acknowledge-cue-kinds", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
