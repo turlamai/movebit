@@ -953,7 +953,7 @@ final class CompanionController: NSObject {
         if presentation.invitation != nextInvitation {
             presentation.invitation = nextInvitation
         }
-        if becameSuspended || newCue { cancelPatMood() }
+        if becameSuspended || newCue { cancelTransientMood() }
         settleBaseExpression()
         ensurePresented()
     }
@@ -962,7 +962,7 @@ final class CompanionController: NSObject {
         let becameSuspended = enabled && !suspended
         suspended = enabled
         if enabled { presentation.invitation = nil }
-        if becameSuspended { cancelPatMood() }
+        if becameSuspended { cancelTransientMood() }
         settleBaseExpression()
         ensurePresented()
     }
@@ -1031,15 +1031,17 @@ final class CompanionController: NSObject {
         react(.done)
     }
 
-    /// An incoming invitation or system suspension outranks an old pat.
-    /// Do not cancel a drag or a deliberate health acknowledgment.
-    private func cancelPatMood() {
+    /// A replacement invitation or suspension outranks any transient
+    /// companionship or response mood, including an already confirmed Done.
+    /// Do not interrupt the drag/landing lifecycle here.
+    func cancelTransientMood() {
         switch presentation.expression {
-        case .happy, .wink, .peek:
+        case .happy, .wink, .peek, .hello, .done, .later:
             moodResetTask?.cancel()
             moodResetTask = nil
             presentation.chat = false
             presentation.expression = baseExpression
+            refreshVisibleLayout()
         default:
             break
         }
@@ -1067,7 +1069,7 @@ final class CompanionController: NSObject {
             presentation.chat = false
             presentation.expression = baseExpression
         }
-        cancelPatMood()
+        cancelTransientMood()
         stopAmbient()
         proximityTask?.cancel()
         proximityTask = nil

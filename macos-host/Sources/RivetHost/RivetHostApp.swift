@@ -641,6 +641,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let model, !systemInactive else { return }
 
         if cue.delivery == .character {
+            // Even a replacement with identical visible kinds owns the
+            // surface now. Equality of invitation text is not cue identity.
+            companion?.cancelTransientMood()
             // Character cues (water, move, eye rest, including merged kinds)
             // honor the user-selected one-shot sound setting. The invitation
             // attaches to the pet and waits there (2026-11-15: no visit, no

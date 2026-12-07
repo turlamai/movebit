@@ -18,6 +18,7 @@ Record the candidate commit, OS version, display scale, locale, theme, and packa
 | Waiting, greeting, happy, wink, peek | Coherent eyes and mouth, no malformed geometry |
 | Water, move, eye rest, focus, sleep | Recognizable props, calm expressions and no distorted paths |
 | Held, landed, completion, later | Smooth feedback; no abrupt stale animation |
+| Confirmed completion and interruption (both hosts) | An actual newly settled kind and an empty latest ledger permit a completion reaction. Partial, duplicate, stale and failed responses never celebrate over a residual invitation. Trigger a new cue (including identical kinds with a new id), Focus or lock while the reaction is playing; the new state takes precedence. Verify native behavior, not just RPC success. |
 | Drag and pat | Drag does not trigger pat; pat does not complete a reminder |
 | Reminder replacement during capture (Windows) | Hold on an existing invitation action, trigger a different cue or Focus transition, then release. No stale click reaches the replacement invitation, no interrupted drag position is saved, and the next ordinary click works. |
 | Reminder replacement while companion menu is open (Windows) | Open the companion's menu on a cue; change the backend invitation id or remaining kinds before selecting a response. The stale command does not settle the replacement. Reopening shows current actions. |
