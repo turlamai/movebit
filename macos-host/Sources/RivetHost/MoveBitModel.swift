@@ -398,7 +398,10 @@ final class MoveBitModel: ObservableObject {
     private func acknowledgeSelections(
         _ selections: [(Int64, [RivetTypes.ReminderKind])], feedback: Bool
     ) {
-        guard !selections.isEmpty, !quiet, !isPaused, let api = api() else { return }
+        guard !selections.isEmpty, let api = api() else { return }
+        // A manually started guided break may finish while reminders are
+        // paused. Only the companion's invitation response is suppressed.
+        if feedback && (quiet || isPaused) { return }
         let revision = presentationRevision
         Task {
             var confirmed = false
