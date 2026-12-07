@@ -93,6 +93,7 @@ struct MainWindow : MainWindowT<MainWindow> {
   void RefreshPendingCues();
   void SyncCompanionInvitation();
   unsigned long long pending_revision_ = 0;
+  std::vector<std::int64_t> companion_cue_ids_;
   void ReloadOutcomes();
   void ReloadHistory();
   void ReloadAutostart();
