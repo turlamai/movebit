@@ -926,6 +926,7 @@ final class CompanionController: NSObject {
     // MARK: presentation
 
     func applyConfig(freeX: Int64, freeY: Int64) {
+        guard self.freeX != freeX || self.freeY != freeY else { return }
         self.freeX = freeX
         self.freeY = freeY
         if let panel, panel.isVisible { relayout() }
@@ -949,7 +950,9 @@ final class CompanionController: NSObject {
         let becameSuspended = suspended && !self.suspended
         let newCue = nextInvitation != nil && nextInvitation != presentation.invitation
         self.suspended = suspended
-        presentation.invitation = nextInvitation
+        if presentation.invitation != nextInvitation {
+            presentation.invitation = nextInvitation
+        }
         if becameSuspended || newCue { cancelPatMood() }
         settleBaseExpression()
         ensurePresented()
@@ -1064,8 +1067,9 @@ final class CompanionController: NSObject {
             // Keep the recent-interaction mood visible for its display interval.
             return
         }
-        presentation.chat = false
-        presentation.expression = baseExpression
+        if presentation.chat { presentation.chat = false }
+        let next = baseExpression
+        if presentation.expression != next { presentation.expression = next }
     }
 
     private var baseExpression: MubiExpression {
@@ -1125,7 +1129,7 @@ final class CompanionController: NSObject {
         }
         // NSPanel never activates the app; outside the pointer-proximity
         // flip the whole window ignores mouse events (#54 fallback).
-        if !menuTracking { panel.orderFrontRegardless() }
+        if !menuTracking && !panel.isVisible { panel.orderFrontRegardless() }
         startProximityMonitor()
         startAmbientIfEligible()
     }
@@ -1143,12 +1147,14 @@ final class CompanionController: NSObject {
         ambientSince = nil
         lastStretchAt = nil
         lastYawnAt = nil
-        presentation.idleYawn = false
-        presentation.idleStretch = 0
-        presentation.idleBlink = false
-        presentation.finAngle = 0
-        presentation.soloFin = false
-        presentation.idleTilt = 0
+        // @Published emits even when a value is unchanged. Do not invalidate
+        // every observing SwiftUI view on repeated suspended/hidden snapshots.
+        if presentation.idleYawn { presentation.idleYawn = false }
+        if presentation.idleStretch != 0 { presentation.idleStretch = 0 }
+        if presentation.idleBlink { presentation.idleBlink = false }
+        if presentation.finAngle != 0 { presentation.finAngle = 0 }
+        if presentation.soloFin { presentation.soloFin = false }
+        if presentation.idleTilt != 0 { presentation.idleTilt = 0 }
     }
 
     private func startAmbientIfEligible() {
@@ -1269,7 +1275,9 @@ final class CompanionController: NSObject {
         let size = contentView.fittingSize
         guard size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0 else { return }
-        panel.setContentSize(size)
+        if panel.contentRect(forFrameRect: panel.frame).size != size {
+            panel.setContentSize(size)
+        }
         let safe = screen.visibleFrame
         // Reduce the margin on a small work area; never compute a
         // negative travel range or place an oversized panel off the top/left.
@@ -1288,13 +1296,17 @@ final class CompanionController: NSObject {
             // Windows/Linux; AppKit's origin is bottom-left.
             x = safe.minX + clearanceX + travelW * CGFloat(min(freeX, 1000)) / 1000
             y = safe.minY + clearanceY + travelH * (1 - CGFloat(min(freeY, 1000)) / 1000)
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
+            if panel.frame.origin != NSPoint(x: x, y: y) {
+                panel.setFrameOrigin(NSPoint(x: x, y: y))
+            }
             return
         }
         // Default corner: bottom-right.
         x = safe.minX + clearanceX + travelW
         y = safe.minY + clearanceY
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        if panel.frame.origin != NSPoint(x: x, y: y) {
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
     }
 
     private func clampIntoWorkArea() {
