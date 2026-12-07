@@ -18,6 +18,9 @@
 
 #include <functional>
 #include <memory>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace winrt::RivetHost::implementation {
 
@@ -66,16 +69,25 @@ struct TrayUi {
     if (controller_) controller_->SetMenu(BuildMenu());
   }
 
+  using CueIdentity = std::vector<std::pair<std::int64_t, unsigned>>;
+
   void RefreshCueState(bool cue_open, bool quiet, bool has_sit = false,
-                       bool has_micro = false) {
+                       bool has_micro = false, CueIdentity identity = {}) {
     if (cue_open_ == cue_open && quiet_ == quiet && cue_has_sit_ == has_sit &&
-        cue_has_micro_ == has_micro) {
+        cue_has_micro_ == has_micro && cue_identity_ == identity) {
       return;
     }
     cue_open_ = cue_open;
     quiet_ = quiet;
     cue_has_sit_ = has_sit;
     cue_has_micro_ = has_micro;
+    cue_identity_ = std::move(identity);
+    // Rivet resolves WM_COMMAND against its current menu, not the original
+    // open popup. Give response commands a new identifier range whenever
+    // the invitation or suppression state changes; stale commands then
+    // have no matching current response action. The four slots are disjoint
+    // from fixed utility commands and remain in Win32's 16-bit range.
+    cue_command_base_ = cue_command_base_ >= 65528u ? 16u : cue_command_base_ + 4u;
     if (controller_) controller_->SetMenu(BuildMenu());
   }
 
@@ -110,6 +122,8 @@ struct TrayUi {
   bool quiet_ = false;
   bool cue_has_sit_ = false;
   bool cue_has_micro_ = false;
+  CueIdentity cue_identity_;
+  UINT cue_command_base_ = 16;
   std::unique_ptr<rivet::system::TrayController> controller_;
 
   static HICON LoadAppIcon() {
@@ -140,10 +154,10 @@ struct TrayUi {
     auto separator = [&] { items.emplace_back(TrayMenuItem::Type::separator); };
     if (cue_open_) {
       separator();
-      items.emplace_back(kMenuCueDone, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done));
-      items.emplace_back(kMenuCueConfirm, tray_wide(l10n::t("tray.confirmIndividually")), bind(on_cue_confirm));
-      items.emplace_back(kMenuCueLater, tray_wide(l10n::t("tray.cueLater")), bind(on_cue_later));
-      items.emplace_back(kMenuCueHide, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide));
+      items.emplace_back(cue_command_base_ + 0u, tray_wide(l10n::t("tray.cueDone")), bind(on_cue_done));
+      items.emplace_back(cue_command_base_ + 1u, tray_wide(l10n::t("tray.confirmIndividually")), bind(on_cue_confirm));
+      items.emplace_back(cue_command_base_ + 2u, tray_wide(l10n::t("tray.cueLater")), bind(on_cue_later));
+      items.emplace_back(cue_command_base_ + 3u, tray_wide(l10n::t("tray.cueHide")), bind(on_cue_hide));
     }
     separator();
     items.emplace_back(kMenuEyeRest, tray_wide(l10n::t("tray.eyeRest")), bind(on_eye_rest));
