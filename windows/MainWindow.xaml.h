@@ -90,6 +90,9 @@ struct MainWindow : MainWindowT<MainWindow> {
   void RefreshTrayState();
   void ApplyConfig(rivet_app::ReminderConfig const& changed, bool announce);
   void RefreshStatesAfterTick();
+  void RefreshPendingCues();
+  void SyncCompanionInvitation();
+  unsigned long long pending_revision_ = 0;
   void ReloadOutcomes();
   void ReloadHistory();
   void ReloadAutostart();
