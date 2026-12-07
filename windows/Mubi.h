@@ -77,6 +77,51 @@ inline void mubi_trace(char const* stage) {
 
 namespace mubi_detail {
 
+// One mapping for both saving a drag and restoring it after a display or
+// work-area change. If an axis cannot move, keep its prior normalized
+// placement instead of destroying it while the work area is temporarily small.
+struct PlacementAxis {
+  LONG origin;
+  LONG travel;
+  LONG margin;
+
+  static constexpr PlacementAxis Make(LONG start, LONG extent, LONG size) {
+    LONG const travel = std::max<LONG>(0, extent - size);
+    return {start, travel, std::min<LONG>(16, travel / 2)};
+  }
+
+  constexpr LONG Range() const { return travel - 2 * margin; }
+
+  constexpr LONG Position(std::int64_t fraction) const {
+    return origin + margin + static_cast<LONG>(
+        Range() * std::clamp<std::int64_t>(fraction, 0, 1000) / 1000);
+  }
+
+  // Win32 headers define the legacy macro 'near'; avoid it as an identifier.
+  constexpr LONG Dock(bool leading) const {
+    return origin + (leading ? margin : travel - margin);
+  }
+
+  constexpr std::int64_t Save(LONG position, std::int64_t previous) const {
+    if (Range() == 0) {
+      return previous < 0 ? 500 : std::clamp<std::int64_t>(previous, 0, 1000);
+    }
+    auto const offset = std::clamp<std::int64_t>(
+        static_cast<std::int64_t>(position) - origin - margin, 0, Range());
+    return (offset * 1000 + Range() / 2) / Range();
+  }
+};
+
+static_assert(PlacementAxis::Make(-1920, 1920, 320).Position(1000) == -336);
+static_assert(PlacementAxis::Make(-1920, 1920, 320).Save(-336, -1) == 1000);
+static_assert(PlacementAxis::Make(100, 109, 100).Dock(false) == 105);
+static_assert(PlacementAxis::Make(100, 109, 100).Save(105, -1) == 1000);
+static_assert(PlacementAxis::Make(100, 108, 100).Save(104, 850) == 850);
+static_assert(PlacementAxis::Make(100, 90, 100).Position(1000) == 100);
+static_assert(PlacementAxis::Make(100, 90, 100).Save(100, 850) == 850);
+static_assert(PlacementAxis::Make(0, 200, 100).Save(-100, -1) == 0);
+static_assert(PlacementAxis::Make(0, 200, 100).Save(500, -1) == 1000);
+
 // ---- GDI+ lifetime ---------------------------------------------------------
 
 inline ULONG_PTR gdiplus_token() {
@@ -332,6 +377,7 @@ struct MubiCompanion {
   void Dismiss() {
     pointer_hot = false;
     dragging = false;
+    display_reflow_pending_ = false;
     mubi_trace("dismiss:enter");
     StopVisit();
     StopProximity();
@@ -395,6 +441,9 @@ struct MubiCompanion {
   POINT press_local{};
   RECT rendered_pet_rect{};
 
+  static constexpr UINT kDisplayReflow = WM_APP + 43;
+  bool display_reflow_pending_ = false;
+
   static LRESULT CALLBACK PlacementWindowProc(HWND h, UINT msg, WPARAM w,
                                               LPARAM l) {
     auto* self = reinterpret_cast<MubiCompanion*>(
@@ -407,6 +456,23 @@ struct MubiCompanion {
       return self->PixelOpaque(local.x, local.y) ? HTCLIENT : HTTRANSPARENT;
     }
     if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    // Coalesce topology/DPI broadcasts onto the next message turn. A
+    // layered-window update may itself trigger a DPI change synchronously.
+    if (msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED ||
+        msg == WM_SETTINGCHANGE) {
+      if (!self->display_reflow_pending_) {
+        self->display_reflow_pending_ = ::PostMessageW(h, kDisplayReflow, 0, 0) != FALSE;
+      }
+      return 0;
+    }
+    if (msg == kDisplayReflow) {
+      self->display_reflow_pending_ = false;
+      if (!self->press_active && !self->menu_tracking) {
+        self->StopVisit();
+        self->Render(self->anim_state, self->current_message);
+      }
+      return 0;
+    }
     // The layered companion is never a movable/resizable native frame.
     // Only the explicit client capture below may move it.
     if (msg == WM_SYSCOMMAND && ((w & 0xFFF0) == SC_MOVE ||
@@ -515,23 +581,12 @@ struct MubiCompanion {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!::GetMonitorInfoW(monitor, &info)) return;
     RECT const wa = info.rcWork;
-    LONG const clearance = 16;
-    LONG const width = rect.right - rect.left;
-    LONG const height = rect.bottom - rect.top;
-    LONG const travel_w =
-        std::max<LONG>(1, (wa.right - wa.left) - width - 2 * clearance);
-    LONG const travel_h =
-        std::max<LONG>(1, (wa.bottom - wa.top) - height - 2 * clearance);
-    double const fx = static_cast<double>(rect.left - wa.left - clearance) /
-                      static_cast<double>(travel_w);
-    double const fy = static_cast<double>(rect.top - wa.top - clearance) /
-                      static_cast<double>(travel_h);
-    auto clamp_permille = [](double f) {
-      f = std::clamp(f, 0.0, 1.0);
-      return static_cast<std::int64_t>(std::lround(f * 1000.0));
-    };
-    std::int64_t const nx = clamp_permille(fx);
-    std::int64_t const ny = clamp_permille(fy);
+    auto const x = mubi_detail::PlacementAxis::Make(
+        wa.left, wa.right - wa.left, rect.right - rect.left);
+    auto const y = mubi_detail::PlacementAxis::Make(
+        wa.top, wa.bottom - wa.top, rect.bottom - rect.top);
+    std::int64_t const nx = x.Save(rect.left, free_x);
+    std::int64_t const ny = y.Save(rect.top, free_y);
     if (nx == free_x && ny == free_y) return;
     free_x = nx;
     free_y = ny;
@@ -850,36 +905,16 @@ struct MubiCompanion {
     MONITORINFO info{sizeof(MONITORINFO)};
     if (!::GetMonitorInfoW(monitor, &info)) return POINT{0, 0};
     auto const wa = info.rcWork;
-    int const clearance = 16;
-    int x = 0;
-    int y = 0;
+    auto const x = mubi_detail::PlacementAxis::Make(
+        wa.left, wa.right - wa.left, size.cx);
+    auto const y = mubi_detail::PlacementAxis::Make(
+        wa.top, wa.bottom - wa.top, size.cy);
     if (free_x >= 0 && free_y >= 0) {
-      // Clamp to the usable travel range so a stale/synced position can
-      // never put the character partly or wholly off-screen.
-      LONG const travel_w =
-          std::max<LONG>(0, (wa.right - wa.left) - size.cx - 2 * clearance);
-      LONG const travel_h =
-          std::max<LONG>(0, (wa.bottom - wa.top) - size.cy - 2 * clearance);
-      x = wa.left + clearance +
-          static_cast<int>(travel_w * free_x / 1000);
-      y = wa.top + clearance +
-          static_cast<int>(travel_h * free_y / 1000);
-      return POINT{x, y};
+      return POINT{x.Position(free_x), y.Position(free_y)};
     }
-    if (dock == "bottom-left") {
-      x = wa.left + clearance;
-      y = wa.bottom - size.cy - clearance;
-    } else if (dock == "top-right") {
-      x = wa.right - size.cx - clearance;
-      y = wa.top + clearance;
-    } else if (dock == "top-left") {
-      x = wa.left + clearance;
-      y = wa.top + clearance;
-    } else {  // bottom-right
-      x = wa.right - size.cx - clearance;
-      y = wa.bottom - size.cy - clearance;
-    }
-    return POINT{x, y};
+    bool const left = dock == "bottom-left" || dock == "top-left";
+    bool const top = dock == "top-left" || dock == "top-right";
+    return POINT{x.Dock(left), y.Dock(top)};
   }
 
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
