@@ -290,6 +290,11 @@ struct MubiCompanion {
   }
 
   void ApplyConfig(std::int64_t freeX, std::int64_t freeY) {
+    // Identical backend snapshots must not allocate a new layered bitmap
+    // or interrupt an active gesture. Explicit ResetHome still re-renders.
+    if (free_x == freeX && free_y == freeY &&
+        body_height == body_height_for("M") &&
+        motion == "subtle" && dock == "bottom-right") return;
     StopVisit();
     // One shipped presentation (issue #140): M size, subtle motion, default
     // corner unless a drag-placed position is stored.
