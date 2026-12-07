@@ -328,6 +328,8 @@ void MainWindow::SyncSystemState() {
   if (system_retry_timer_) system_retry_timer_.Stop();
   if (SystemInactive()) {
     companion_.Dismiss();
+    companion_cue_ids_.clear();
+    ++pending_revision_;
     micro_.Dismiss();
     toast_.Dismiss();
   }
@@ -536,7 +538,6 @@ void MainWindow::HandleHealthCue(rivet_app::HealthCue const& cue) {
       ::MessageBeep(MB_ICONASTERISK);
     }
     SyncCompanionInvitation();
-    if (companion_.attending) CueDisplayed(cue.id);
     RefreshTrayState();
     RefreshPendingCues();
     return;
@@ -625,18 +626,24 @@ void MainWindow::SyncCompanionInvitation() {
   if (!system_backend_ready_ || SystemInactive()) return;
   bool const suspended = model_.quiet || model_.is_paused();
   if (companion_.quiet != suspended) companion_.SetQuiet(suspended);
-  if (suspended) return;
+  if (suspended) {
+    companion_cue_ids_.clear();
+    return;
+  }
   // The backend owns pending kinds and cue lifetime. A partial Done keeps
   // the same id with fewer kinds; it does not emit a new health-cue event.
   std::vector<rivet_app::ReminderKind> kinds;
+  std::vector<std::int64_t> cue_ids;
   for (auto const& cue : model_.pending_cues) {
     if (cue.delivery != rivet_app::CueDelivery::character) continue;
+    if (!cue.kinds.empty()) cue_ids.push_back(cue.id);
     for (auto kind : cue.kinds) {
       if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end())
         kinds.push_back(kind);
     }
   }
   if (kinds.empty()) {
+    companion_cue_ids_.clear();
     if (companion_.attending || !companion_.NativeWindow()) companion_.ShowIdle();
     return;
   }
@@ -656,13 +663,25 @@ void MainWindow::SyncCompanionInvitation() {
                       has(rivet_app::ReminderKind::sit) ? State::Stand : State::Eyes;
   if (companion_.attending && companion_.NativeWindow() &&
       companion_.anim_state == state && companion_.kind_symbols == symbols &&
-      companion_.kind_labels == labels && companion_.bubble_title == title) return;
+      companion_.kind_labels == labels && companion_.bubble_title == title &&
+      companion_cue_ids_ == cue_ids) return;
   companion_.bubble_title = title;
   companion_.kind_symbols = std::move(symbols);
   companion_.kind_labels = std::move(labels);
   companion_.kind_checked.assign(kinds.size(), true);
   companion_.partial_expanded = false;
   companion_.Show(state, L"");
+  // Display reports are idempotent at the backend. Never report a cue if
+  // a hidden, headless or failed surface did not create a visible window.
+  if (companion_.NativeWindow() && companion_.attending) {
+    for (auto id : cue_ids) {
+      if (std::find(companion_cue_ids_.begin(), companion_cue_ids_.end(), id) ==
+          companion_cue_ids_.end()) CueDisplayed(id);
+    }
+    companion_cue_ids_ = std::move(cue_ids);
+  } else {
+    companion_cue_ids_.clear();
+  }
 }
 
 void MainWindow::RefreshPendingCues() {
