@@ -19,6 +19,8 @@ Record the candidate commit, OS version, display scale, locale, theme, and packa
 | Water, move, eye rest, focus, sleep | Recognizable props, calm expressions and no distorted paths |
 | Held, landed, completion, later | Smooth feedback; no abrupt stale animation |
 | Drag and pat | Drag does not trigger pat; pat does not complete a reminder |
+| Reminder replacement during capture (Windows) | Hold on an existing invitation action, trigger a different cue or Focus transition, then release. No stale click reaches the replacement invitation, no interrupted drag position is saved, and the next ordinary click works. |
+| Hide or lock during interaction | Interrupt a press or drag, then restore the companion. Temporary capture/monitors are released, no hidden window reopens from a stale timer, and idle gestures resume only when eligible. |
 | Reduced motion | Respects system setting; no unnecessary repetitive gestures |
 | Live reduced-motion toggle | Disable animations during an autonomous gesture; it settles and no new gestures start. Re-enable without restarting the app; ordinary waiting gestures resume after a fresh interval, no overdue rare action plays. Hidden and Focus states remain quiet. |
 | Long quiet interval and interruption | Stretch/yawn are infrequent, anchored and silent; a pat, drag, incoming invitation or menu takes precedence. No health completion or snooze is generated. |
