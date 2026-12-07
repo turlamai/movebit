@@ -104,7 +104,7 @@ final class MoveBitModel: ObservableObject {
     @Published var outcomes: [CueOutcomeTotals] = []
     /// Cues currently pending or on screen (the backend's reconciliation view).
     /// All writes go through `setPendingCues` so presentation observers fire.
-    @Published var pendingCues: [HealthCue] = [] {
+    @Published private(set) var pendingCues: [HealthCue] = [] {
         didSet { onPendingCuesChanged?() }
     }
     @Published var quiet = false
@@ -385,8 +385,24 @@ final class MoveBitModel: ObservableObject {
         let revision = pendingReadRevision
         guard let snapshot = try? await api.get_pending_cues(),
               revision == pendingReadRevision else { return false }
-        pendingCues = snapshot
+        // A repeated snapshot must not invalidate SwiftUI or rebuild a
+        // native menu. Include the entire wire DTO, not only the cue id:
+        // partial acknowledgement keeps its id and changes its kinds.
+        if !samePendingCues(snapshot, pendingCues) {
+            pendingCues = snapshot
+        }
         return true
+    }
+
+    private func samePendingCues(_ lhs: [HealthCue], _ rhs: [HealthCue]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        return zip(lhs, rhs).allSatisfy { pair in
+            let (a, b) = pair
+            return a.id == b.id && a.kinds == b.kinds &&
+                a.action == b.action && a.delivery == b.delivery &&
+                a.animated == b.animated && a.due_at_ms == b.due_at_ms &&
+                a.expires_at_ms == b.expires_at_ms
+        }
     }
 
     /// Invalidate in-flight presentation feedback on lock/sleep/focus.
@@ -406,6 +422,10 @@ final class MoveBitModel: ObservableObject {
         Task {
             var confirmed = false
             for (id, kinds) in selections where !kinds.isEmpty {
+                // A queued companion command is no longer valid after a
+                // new invitation, lock, Focus or pause transition. Guided
+                // sessions are deliberate actions bound to their own id.
+                if feedback && (revision != presentationRevision || quiet || isPaused) { break }
                 if let settled = try? await api.acknowledge_cue_confirmed(id: id, kinds: kinds),
                    !settled.isEmpty {
                     confirmed = true
