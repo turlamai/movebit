@@ -19,6 +19,14 @@ On Windows use `python` or `py -3` instead of `python3`. Change the mode and fil
 
 The sampler reads a process-table snapshot and aggregates the selected PID and its currently attached descendants. A separate or reparented helper is not included; note any such process topology. RSS/working set sums can double-count shared pages. The first CPU sample has no delta, and deltas cover only process identities present at both ends of an interval, so churn can undercount CPU. macOS start times from ps have limited resolution; macOS thread and handle counters are unavailable in this sampler and are explicitly null. Results are observational, not proof of absence of leaks or animation. No command lines, window titles or app data are recorded. Output files are local evidence, not automatically uploaded.
 
+## Summarize complete evidence
+
+```sh
+python3 scripts/acceptance/summarize-resources.py candidate-visible.jsonl
+```
+
+The summarizer refuses incomplete or inconsistent sample streams and outputs CPU median/peak, first/last/peak/delta for memory and available counters, process churn and collection overhead. It never invents a pass threshold; keep the raw JSONL and compare summaries only for matching conditions.
+
 ## Unit tests
 
 ```sh

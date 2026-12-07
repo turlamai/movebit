@@ -101,6 +101,48 @@ class ResourceTests(unittest.TestCase):
             target.terminate()
             target.wait(timeout=15)
 
+class SummaryTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "summary", Path(__file__).with_name("summarize-resources.py"))
+        self.summary = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.summary)
+        self.records = [
+            dict(type="metadata", schema=1, duration_seconds=2, interval_seconds=2,
+                 commit="test", mode="visible", os="Darwin", os_release="test",
+                 architecture="arm64"),
+            dict(type="sample", elapsed_seconds=0.01, collection_seconds=0.01,
+                 rss_bytes=100, processes=1, threads=None, handles=None,
+                 cpu_percent_one_core=None, arrived=None, departed=None),
+            dict(type="sample", elapsed_seconds=2.01, collection_seconds=0.02,
+                 rss_bytes=120, processes=2, threads=None, handles=None,
+                 cpu_percent_one_core=5.0, arrived=1, departed=0),
+            dict(type="complete", samples=2),
+        ]
+
+    def test_summary(self):
+        result = self.summary.summarize(self.records)
+        self.assertEqual(result["rss_bytes"], dict(first=100, last=120, peak=120, delta=20))
+        self.assertEqual(result["cpu_percent_one_core"], dict(median=5.0, peak=5.0))
+        self.assertEqual(result["process_churn"], dict(arrived=1, departed=0))
+        self.assertIsNone(result["handles"])
+        self.assertEqual(result["assessment"], "observations-only")
+
+    def test_reject_incomplete_or_invalid(self):
+        with self.assertRaises(ValueError):
+            self.summary.summarize(self.records[:-1])
+        self.records[-1]["samples"] = 3
+        with self.assertRaises(ValueError):
+            self.summary.summarize(self.records)
+        self.records[-1]["samples"] = 2
+        self.records[2]["cpu_percent_one_core"] = None
+        with self.assertRaises(ValueError):
+            self.summary.summarize(self.records)
+        self.records[2]["cpu_percent_one_core"] = 5
+        self.records[2]["elapsed_seconds"] = 1
+        with self.assertRaises(ValueError):
+            self.summary.summarize(self.records)
+
 
 if __name__ == "__main__":
     unittest.main()
