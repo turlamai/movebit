@@ -361,6 +361,33 @@
     (begin
       (check-true (pair? confirmed-residual))
       (check-equal? (list-ref confirmed-residual 1) (cdr confirmed-kinds))))
+
+;; Request a valid but absent kind, and mix the old and new RPCs. Neither
+;; may consume a residual kind that the user did not select.
+(define-values (legacy-repeat _legacy-repeat-ev)
+  (call "acknowledge-cue-kinds" confirmed-id (list chosen-kind)))
+(check-true (void? legacy-repeat))
+(define after-legacy-repeat
+  (for/first ([c (in-list (get-state "pending-cues"))]
+              #:when (= (list-ref c 0) confirmed-id))
+    c))
+(check-equal? after-legacy-repeat confirmed-residual)
+
+;; Confirm every remaining kind (including a repeated already-settled kind).
+;; The reply contains exactly the remaining kinds, in ledger order, not a
+;; copy of the request. The next replay has no new settlement to report.
+(define-values (final-confirmed _final-confirmed-ev)
+  (call "acknowledge-cue-confirmed" confirmed-id
+        (reverse confirmed-kinds)))
+(check-equal? final-confirmed (cdr confirmed-kinds))
+(check-false (member confirmed-id (pending-ids)))
+(define-values (final-replay _final-replay-ev)
+  (call "acknowledge-cue-confirmed" confirmed-id confirmed-kinds))
+(check-equal? final-replay '())
+(define-values (legacy-after-done _legacy-after-done-ev)
+  (call "acknowledge-cue" confirmed-id))
+(check-true (void? legacy-after-done))
+(check-false (member confirmed-id (pending-ids)))
 (define-values (_quiet-release-result _quiet-release-ev) (call "set-quiet" #f))
 (check-true (void? _quiet-release-result))
 
