@@ -271,14 +271,6 @@ struct MubiCompanion {
   HWND hwnd = nullptr;
   Microsoft::UI::Dispatching::DispatcherQueueTimer anim_timer{nullptr};
   Microsoft::UI::Dispatching::DispatcherQueueTimer label_timer{nullptr};
-  Microsoft::UI::Dispatching::DispatcherQueueTimer visit_timer{nullptr};
-  // One finite health reminder visit; no background screen roaming.
-  enum class VisitPhase { None, Approaching, Holding, Returning };
-  VisitPhase visit_phase = VisitPhase::None;
-  POINT visit_home{};
-  POINT visit_target{};
-  POINT visit_position{};
-  int visit_step = 0;
   double anim_progress = 0.0;
   std::int64_t anim_total_ticks = 0;
   MubiState anim_state = MubiState::Idle;
@@ -295,7 +287,6 @@ struct MubiCompanion {
     if (free_x == freeX && free_y == freeY &&
         body_height == body_height_for("M") &&
         motion == "subtle" && dock == "bottom-right") return;
-    StopVisit();
     // One shipped presentation (issue #140): M size, subtle motion, default
     // corner unless a drag-placed position is stored.
     body_height = body_height_for("M");
@@ -314,8 +305,7 @@ struct MubiCompanion {
   // this exists so a misplaced pet is never stuck. Relocation is not a
   // Hide, Later or Done action and must not erase any pending notice.
   void ResetHome() {
-    // Cancel an in-flight cue visit; Render below re-homes at the corner.
-    StopVisit();
+    // Render below re-homes at the corner.
     free_x = -1;
     free_y = -1;
     if (on_placement_changed) on_placement_changed(-1, -1);
@@ -332,7 +322,6 @@ struct MubiCompanion {
     if (acceptance_mode()) return;
     mubi_trace("show:enter");
     try {
-      StopVisit();
       StopPlay();
       if (pat_timer) pat_timer.Stop();
       pat_expression = 0;
@@ -344,7 +333,6 @@ struct MubiCompanion {
       StartGesture(state);
       Render(state, message);
       mubi_trace("show:render-ok");
-      StartVisit(state);
       StartLabelTimer(message, state);
       // The pettable/draggable proximity flip runs whenever Mubi is on
       // screen, not only during an open cue: dragging home is always
@@ -375,7 +363,7 @@ struct MubiCompanion {
   void ShowAck() {
     if (quiet) return;
     Show(MubiState::Ack, L"");
-    // The glint plays, then Mubi walks home (the invitation is settled).
+    // The glint plays in place, then the waiting expression returns.
     ScheduleLabelReturn(std::chrono::milliseconds(700));
   }
 
@@ -384,7 +372,6 @@ struct MubiCompanion {
     dragging = false;
     display_reflow_pending_ = false;
     mubi_trace("dismiss:enter");
-    StopVisit();
     StopProximity();
     StopPlay();
     if (pat_timer) pat_timer.Stop();
@@ -473,7 +460,6 @@ struct MubiCompanion {
     if (msg == kDisplayReflow) {
       self->display_reflow_pending_ = false;
       if (!self->press_active && !self->menu_tracking) {
-        self->StopVisit();
         self->Render(self->anim_state, self->current_message);
       }
       return 0;
@@ -502,7 +488,6 @@ struct MubiCompanion {
       LONG threshold = std::max<LONG>(4, ::MulDiv(8, ::GetDpiForWindow(h), 96));
       if (!self->dragging && (std::abs(dx) >= threshold || std::abs(dy) >= threshold)) {
         self->dragging = true;
-        self->StopVisit();
       }
       if (self->dragging) {
         ::SetWindowPos(h, nullptr, self->press_origin.x + dx,
@@ -1556,8 +1541,8 @@ struct MubiCompanion {
     // Content + dock positioning in one atomic UpdateLayeredWindow. While a
     // user drag is in flight the position is pinned: a NULL pptDst keeps the
     // dragged coordinates and animation repaints cannot re-home the window.
-    POINT dst = visit_phase == VisitPhase::None
-                    ? dock_position(size) : visit_position;
+    // The invitation stays attached to the placed companion (2026-11-15).
+    POINT dst = dock_position(size);
     POINT src{0, 0};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     POINT* const ppt_dst = dragging ? nullptr : &dst;
@@ -1609,81 +1594,6 @@ struct MubiCompanion {
            state == MubiState::Eyes;
   }
 
-  void StopVisit() {
-    if (visit_timer) visit_timer.Stop();
-    visit_phase = VisitPhase::None;
-    visit_step = 0;
-  }
-
-  void StartVisit(MubiState state) {
-    // Focus, Still and short "Later" replies do not travel.
-    if (!IsDueState(state) || motion == "still" || quiet) return;
-    // Respect the native Windows accessibility preference for less animation.
-    BOOL client_animation_enabled = TRUE;
-    if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
-                                &client_animation_enabled, 0) &&
-        !client_animation_enabled) return;
-    SIZE const size = ComputeLayout().surface;
-    visit_home = dock_position(size);
-    HMONITOR const monitor = ::MonitorFromPoint(visit_home, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info{sizeof(MONITORINFO)};
-    if (!::GetMonitorInfoW(monitor, &info)) return;
-    RECT const wa = info.rcWork;
-    // RECT and SIZE use LONG; keep std::clamp operands the same type on
-    // MSVC (mixing LONG with int fails template argument deduction).
-    LONG const margin = 16;
-    LONG const max_x = std::max(wa.left + margin,
-                                wa.right - size.cx - margin);
-    LONG const max_y = std::max(wa.top + margin,
-                                wa.bottom - size.cy - margin);
-    visit_target.x = std::clamp(wa.left + (wa.right - wa.left - size.cx) / 2,
-                                wa.left + margin, max_x);
-    visit_target.y = std::clamp(wa.top + (wa.bottom - wa.top - size.cy) / 2,
-                                wa.top + margin, max_y);
-    visit_position = visit_home;
-    visit_step = 0;
-    visit_phase = VisitPhase::Approaching;
-    if (!visit_timer) {
-      visit_timer = make_timer(std::chrono::milliseconds(40), true, [this] {
-        if (hwnd == nullptr || quiet) { StopVisit(); return; }
-        if (visit_phase != VisitPhase::Approaching &&
-            visit_phase != VisitPhase::Returning) {
-          if (visit_timer) visit_timer.Stop();
-          return;
-        }
-        bool const returning = visit_phase == VisitPhase::Returning;
-        int const steps = returning ? 12 : 18;
-        double const t = std::min(1.0,
-                                  static_cast<double>(++visit_step) / steps);
-        double const eased = t * t * (3.0 - 2.0 * t);
-        POINT const from = returning ? visit_target : visit_home;
-        POINT const to = returning ? visit_home : visit_target;
-        visit_position = POINT{
-            static_cast<LONG>(std::lround(from.x + (to.x - from.x) * eased)),
-            static_cast<LONG>(std::lround(from.y + (to.y - from.y) * eased))};
-        Render(anim_state, current_message);
-        if (t >= 1.0) {
-          visit_timer.Stop();
-          if (returning) {
-            visit_phase = VisitPhase::None;
-            ShowIdle();
-          } else {
-            visit_phase = VisitPhase::Holding;
-          }
-        }
-      });
-    }
-    visit_timer.Start();
-  }
-
-  void BeginReturn() {
-    if (visit_phase == VisitPhase::None) { ShowIdle(); return; }
-    if (visit_phase == VisitPhase::Returning) return;
-    visit_phase = VisitPhase::Returning;
-    visit_step = 0;
-    if (visit_timer) visit_timer.Start();
-  }
-
   // One expressive gesture per due moment (#56 §4); "still" stays static.
   void StartGesture(MubiState state) {
     if (anim_timer) anim_timer.Stop();
@@ -1732,10 +1642,7 @@ struct MubiCompanion {
     if (!label_timer) {
       label_timer = make_timer(delay, false, [this] {
         if (IsDueState(anim_state)) return;
-        if (visit_phase != VisitPhase::None)
-          BeginReturn();
-        else
-          ShowIdle();
+        ShowIdle();
       });
     }
     label_timer.Interval(delay);
