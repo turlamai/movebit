@@ -105,8 +105,14 @@ final class MoveBitModel: ObservableObject {
     /// Cues currently pending or on screen (the backend's reconciliation view).
     /// All writes go through `setPendingCues` so presentation observers fire.
     @Published private(set) var pendingCues: [HealthCue] = [] {
-        didSet { onPendingCuesChanged?() }
+        didSet {
+            cueMenuRevision &+= 1
+            onPendingCuesChanged?()
+        }
     }
+    // Separate from the completion-feedback revision: partial settlement
+    // legitimately changes the menu without invalidating its own feedback.
+    private(set) var cueMenuRevision: UInt64 = 0
     @Published var quiet = false
     @Published var history: [DayStats] = []
     @Published var historyDays = 7
@@ -409,6 +415,7 @@ final class MoveBitModel: ObservableObject {
     func invalidateCuePresentation() {
         presentationRevision &+= 1
         pendingReadRevision &+= 1
+        cueMenuRevision &+= 1
     }
 
     private func acknowledgeSelections(
