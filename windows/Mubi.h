@@ -322,6 +322,10 @@ struct MubiCompanion {
     if (acceptance_mode()) return;
     mubi_trace("show:enter");
     try {
+      // Render is intentionally suppressed during a captured press. Do
+      // not replace its semantic state while leaving stale hit rectangles
+      // on screen: a release on the old card could answer a new cue.
+      CancelCapturedPress();
       StopPlay();
       if (pat_timer) pat_timer.Stop();
       pat_expression = 0;
@@ -371,11 +375,8 @@ struct MubiCompanion {
     // Invalidate capture before ReleaseCapture/DestroyWindow: Win32 can
     // synchronously send WM_CAPTURECHANGED, which otherwise saves an
     // interrupted drag and restarts the idle timer during teardown.
-    press_active = false;
-    press_pet = false;
+    CancelCapturedPress();
     pointer_hot = false;
-    dragging = false;
-    if (hwnd != nullptr && ::GetCapture() == hwnd) ::ReleaseCapture();
     display_reflow_pending_ = false;
     mubi_trace("dismiss:enter");
     StopProximity();
@@ -438,6 +439,16 @@ struct MubiCompanion {
   POINT press_origin{};
   POINT press_local{};
   RECT rendered_pet_rect{};
+
+  // Clear state before releasing capture (the notification is synchronous).
+  // A presentation replacement or teardown is not a committed drag.
+  void CancelCapturedPress() {
+    if (!press_active && !dragging) return;
+    press_active = false;
+    press_pet = false;
+    dragging = false;
+    if (hwnd != nullptr && ::GetCapture() == hwnd) ::ReleaseCapture();
+  }
 
   static constexpr UINT kDisplayReflow = WM_APP + 43;
   bool display_reflow_pending_ = false;
@@ -1647,7 +1658,8 @@ struct MubiCompanion {
     if (label_timer) label_timer.Stop();
     if (!label_timer) {
       label_timer = make_timer(delay, false, [this] {
-        if (IsDueState(anim_state)) return;
+        // A queued callback may outlive Stop() during a hide/lock.
+        if (hwnd == nullptr || IsDueState(anim_state)) return;
         ShowIdle();
       });
     }
