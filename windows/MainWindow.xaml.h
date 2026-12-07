@@ -90,9 +90,10 @@ struct MainWindow : MainWindowT<MainWindow> {
   void RefreshTrayState();
   void ApplyConfig(rivet_app::ReminderConfig const& changed, bool announce);
   void RefreshStatesAfterTick();
-  void RefreshPendingCues();
+  void RefreshPendingCues(unsigned long long confirmed_revision = 0);
   void SyncCompanionInvitation();
   unsigned long long pending_revision_ = 0;
+  unsigned long long feedback_revision_ = 0;
   std::vector<std::int64_t> companion_cue_ids_;
   void ReloadOutcomes();
   void ReloadHistory();
@@ -151,6 +152,8 @@ struct MainWindow : MainWindowT<MainWindow> {
   void BringToForeground();
   void TogglePause();
   // 2026-11-15 invitation actions (the whole merged invitation).
+  using CueSelections = std::vector<std::pair<std::int64_t, std::vector<rivet_app::ReminderKind>>>;
+  void AcknowledgeSelections(CueSelections selections);
   void AcknowledgeAllPending();
   void SnoozeAllPending();
   void DismissAllPending();

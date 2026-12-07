@@ -330,6 +330,7 @@ void MainWindow::SyncSystemState() {
     companion_.Dismiss();
     companion_cue_ids_.clear();
     ++pending_revision_;
+    ++feedback_revision_;
     micro_.Dismiss();
     toast_.Dismiss();
     RefreshTrayState();
@@ -524,6 +525,7 @@ char const* kind_word_key(char const* symbol);
 std::string InvitationTitle(std::vector<rivet_app::ReminderKind> const& kinds);
 
 void MainWindow::HandleHealthCue(rivet_app::HealthCue const& cue) {
+  ++feedback_revision_;
   if (SystemInactive()) return;
   // The backend planned the delivery; the host only renders it. The Mubi
   // companion is the v1 default; the R1 cards stay as the notification
@@ -685,14 +687,14 @@ void MainWindow::SyncCompanionInvitation() {
   }
 }
 
-void MainWindow::RefreshPendingCues() {
+void MainWindow::RefreshPendingCues(unsigned long long confirmed_revision) {
   if (!api_) return;
   auto const revision = ++pending_revision_;
   auto const weak = get_weak();
   (void)api_->get_pending_cues_async(
-      [weak, revision](rivet_app::Result<std::vector<rivet_app::HealthCue>> r) {
+      [weak, revision, confirmed_revision](rivet_app::Result<std::vector<rivet_app::HealthCue>> r) {
         if (auto self = weak.get()) {
-          self->dispatcher_.TryEnqueue([weak, revision, r] {
+          self->dispatcher_.TryEnqueue([weak, revision, confirmed_revision, r] {
             if (auto w = weak.get()) {
               if (revision != w->pending_revision_) return;
               try {
@@ -700,6 +702,16 @@ void MainWindow::RefreshPendingCues() {
                 w->model_.pending_cues = r.get();
                 w->SyncCompanionInvitation();
                 w->RefreshTrayState();
+                // Transport success is not evidence of settlement.
+                // Confirmed new kinds plus a fresh empty ledger allow
+                // the completion reaction; stale replies do not.
+                if (confirmed_revision != 0 &&
+                    confirmed_revision == w->feedback_revision_ &&
+                    w->model_.pending_cues.empty() && !w->SystemInactive() &&
+                    !w->model_.quiet && !w->model_.is_paused() &&
+                    w->companion_.NativeWindow()) {
+                  w->companion_.ShowAck();
+                }
               } catch (std::exception const&) {
               }
             }
@@ -731,7 +743,9 @@ void MainWindow::RefreshStatesAfterTick() {
       self->dispatcher_.TryEnqueue([weak, r] {
         if (auto w = weak.get()) {
           try {
-            w->model_.paused = r.get();
+            auto const next = r.get();
+            if (next.paused != w->model_.paused.paused) ++w->feedback_revision_;
+            w->model_.paused = next;
             w->SyncCompanionInvitation();
             w->RefreshTrayState();
             w->RefreshTodayCard();
@@ -1650,6 +1664,7 @@ void MainWindow::Status_Click(winrt::Windows::Foundation::IInspectable const&,
 
 void MainWindow::TogglePause() {
   if (api_ == nullptr) return;
+  ++feedback_revision_;
   // The backend publishes the paused state, but hosts only re-read states on
   // the 30 s tick; re-pull immediately so the status control flips now.
   auto const weak = get_weak();
@@ -1752,6 +1767,7 @@ void MainWindow::InitTray() {
   companion_.on_menu_opened = [this]() { ShowCompanionMenu(); };
 
   tray_.on_focus_toggle = [this]() {
+    ++feedback_revision_;
     auto const next = !model_.quiet;
     (void)api_->set_quiet_async(next, [](rivet_app::Result<void>) {});
     model_.quiet = next;
@@ -1801,21 +1817,49 @@ std::string InvitationTitle(std::vector<rivet_app::ReminderKind> const& kinds) {
 }
 
 // The 2026-11-15 invitation acts on the WHOLE merged invitation.
-void MainWindow::AcknowledgeAllPending() {
-  if (api_ == nullptr || SystemInactive() || model_.quiet || model_.is_paused()) return;
-  for (auto const& cue : model_.pending_cues) {
-    (void)api_->acknowledge_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
-      if (auto self = weak.get()) {
-        self->dispatcher_.TryEnqueue([weak] {
-          if (auto w = weak.get()) w->RefreshPendingCues();
-        });
-      }
-    });
+void MainWindow::AcknowledgeSelections(CueSelections selections) {
+  if (!api_ || selections.empty() || SystemInactive() ||
+      model_.quiet || model_.is_paused()) return;
+  auto const revision = ++feedback_revision_;
+  auto const weak = get_weak();
+  // Aggregate on the UI dispatcher only. The backend normally has one
+  // merged invitation, but reconciliation can expose several.
+  struct Batch { std::size_t remaining; bool confirmed = false; };
+  auto batch = std::make_shared<Batch>(Batch{selections.size()});
+  auto finish = [weak, revision, batch](bool confirmed) {
+    if (auto w = weak.get()) {
+      batch->confirmed = batch->confirmed || confirmed;
+      if (--batch->remaining == 0)
+        w->RefreshPendingCues(batch->confirmed ? revision : 0);
+    }
+  };
+  for (auto& [id, kinds] : selections) {
+    try {
+      (void)api_->acknowledge_cue_confirmed_async(id, std::move(kinds),
+          [weak, finish](rivet_app::Result<std::vector<rivet_app::ReminderKind>> result) {
+            if (auto self = weak.get()) {
+              self->dispatcher_.TryEnqueue([finish, result] {
+                finish(result.succeeded() && !result.get().empty());
+              });
+            }
+          });
+    } catch (...) {
+      finish(false);
+    }
   }
+}
+
+void MainWindow::AcknowledgeAllPending() {
+  CueSelections selections;
+  for (auto const& cue : model_.pending_cues) {
+    if (!cue.kinds.empty()) selections.emplace_back(cue.id, cue.kinds);
+  }
+  AcknowledgeSelections(std::move(selections));
 }
 
 void MainWindow::SnoozeAllPending() {
   if (api_ == nullptr || SystemInactive() || model_.quiet || model_.is_paused()) return;
+  ++feedback_revision_;
   for (auto const& cue : model_.pending_cues) {
     (void)api_->snooze_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
       if (auto self = weak.get()) {
@@ -1829,6 +1873,7 @@ void MainWindow::SnoozeAllPending() {
 
 void MainWindow::DismissAllPending() {
   if (api_ == nullptr || SystemInactive() || model_.quiet || model_.is_paused()) return;
+  ++feedback_revision_;
   for (auto const& cue : model_.pending_cues) {
     (void)api_->dismiss_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
       if (auto self = weak.get()) {
@@ -1846,6 +1891,7 @@ void MainWindow::AcknowledgePendingKinds(
     std::vector<std::string> const& kinds) {
   if (api_ == nullptr || kinds.empty() || SystemInactive() ||
       model_.quiet || model_.is_paused()) return;
+  CueSelections selections;
   for (auto const& cue : model_.pending_cues) {
     std::vector<rivet_app::ReminderKind> settled;
     for (auto const& kind : cue.kinds) {
@@ -1856,15 +1902,9 @@ void MainWindow::AcknowledgePendingKinds(
       }
     }
     if (settled.empty()) continue;
-    (void)api_->acknowledge_cue_kinds_async(
-        cue.id, settled, [weak = get_weak()](rivet_app::Result<void>) {
-      if (auto self = weak.get()) {
-        self->dispatcher_.TryEnqueue([weak] {
-          if (auto w = weak.get()) w->RefreshPendingCues();
-        });
-      }
-    });
+    selections.emplace_back(cue.id, std::move(settled));
   }
+  AcknowledgeSelections(std::move(selections));
 }
 
 // The pet's ••• button: the same compact menu as the tray, popped at the
@@ -1999,6 +2039,7 @@ void MainWindow::ShowCompanionMenu() {
     case kMenuCueLater: SnoozeAllPending(); RefreshTrayState(); break;
     case kMenuCueHide: DismissAllPending(); RefreshTrayState(); break;
     case kMenuFocus: {
+      ++feedback_revision_;
       auto const next = !model_.quiet;
       (void)api_->set_quiet_async(next, [](rivet_app::Result<void>) {});
       model_.quiet = next;
