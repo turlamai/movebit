@@ -91,7 +91,14 @@ jobs:
       - name: Verify generated backend bindings against pinned Rivet
         if: runner.os == 'Linux'
         shell: bash
-        run: raco rivet generate --check --json
+        run: |
+          if ! raco rivet generate --check --json; then
+            # The check is still mandatory. Print the actual pinned-generator
+            # diff so a freshness failure is actionable, not just a filename.
+            raco rivet generate
+            git diff -- macos-host/Sources/RivetHost/GeneratedBackend.swift windows/GeneratedBackend.hpp
+            exit 1
+          fi
       - name: Windows registry autostart probe
         if: runner.os == 'Windows'
         shell: pwsh
