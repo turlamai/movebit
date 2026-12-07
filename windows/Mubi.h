@@ -335,7 +335,12 @@ struct MubiCompanion {
       anim_state = state;
       current_message = message;
       StartGesture(state);
-      Render(state, message);
+      if (!Render(state, message)) {
+        // Never leave the previous card visible with a replacement cue's
+        // semantic state/hit actions after a failed compositor update.
+        Dismiss();
+        return;
+      }
       mubi_trace("show:render-ok");
       StartLabelTimer(message, state);
       // The pettable/draggable proximity flip runs whenever Mubi is on
@@ -926,8 +931,8 @@ struct MubiCompanion {
 
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
   // UpdateLayeredWindow (which also moves the window into place).
-  void Render(MubiState state, std::wstring const& message) {
-    if (hwnd == nullptr || press_active) return;
+  bool Render(MubiState state, std::wstring const& message) {
+    if (hwnd == nullptr || press_active) return false;
     using namespace mubi_detail;
 
     double const s = body_height / 108.0;
@@ -939,9 +944,9 @@ struct MubiCompanion {
     // size back), so the layout surface is copied.
     SIZE size = lay.surface;
 
-    if (size.cx <= 0 || size.cy <= 0) return;
+    if (size.cx <= 0 || size.cy <= 0) return false;
     HDC screen = ::GetDC(nullptr);
-    if (!screen) return;
+    if (!screen) return false;
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = size.cx;
@@ -956,14 +961,14 @@ struct MubiCompanion {
       if (dib) ::DeleteObject(dib);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:dib-failed");
-      return;
+      return false;
     }
     HDC mem = ::CreateCompatibleDC(screen);
     if (!mem) {
       ::DeleteObject(dib);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:dc-failed");
-      return;
+      return false;
     }
     HGDIOBJ old = ::SelectObject(mem, dib);
     if (!old || old == HGDI_ERROR) {
@@ -971,7 +976,7 @@ struct MubiCompanion {
       ::DeleteObject(dib);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:select-failed");
-      return;
+      return false;
     }
 
     {
@@ -1545,7 +1550,7 @@ struct MubiCompanion {
       ::DeleteDC(mem);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:alpha-allocation-failed");
-      return;
+      return false;
     }
     {
       BYTE const* src_bits = static_cast<BYTE*>(bits);
@@ -1563,8 +1568,9 @@ struct MubiCompanion {
     POINT src{0, 0};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     POINT* const ppt_dst = dragging ? nullptr : &dst;
-    if (!::UpdateLayeredWindow(hwnd, screen, ppt_dst, &size, mem, &src, 0,
-                               &blend, ULW_ALPHA)) {
+    bool const applied = ::UpdateLayeredWindow(hwnd, screen, ppt_dst, &size, mem, &src, 0,
+                                              &blend, ULW_ALPHA) != FALSE;
+    if (!applied) {
       mubi_trace("render:ulw-failed");
     } else {
       alpha_cache.swap(next_alpha);
@@ -1577,6 +1583,7 @@ struct MubiCompanion {
     ::DeleteObject(dib);
     ::DeleteDC(mem);
     ::ReleaseDC(nullptr, screen);
+    return applied;
   }
 
   static bool IsCjkText(std::wstring const& text) {
