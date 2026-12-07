@@ -299,6 +299,10 @@ public struct RivetAPI: Sendable {
         let rivetResult = try await client.call("acknowledge-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
     }
+    public func acknowledge_cue_confirmed(id: Int64, kinds: [RivetTypes.ReminderKind]) async throws -> [RivetTypes.ReminderKind] {
+        let rivetResult = try await client.call("acknowledge-cue-confirmed", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
+        return try decode__List_ReminderKind_(rivetResult)
+    }
     public func acknowledge_cue_kinds(id: Int64, kinds: [RivetTypes.ReminderKind]) async throws -> Void {
         let rivetResult = try await client.call("acknowledge-cue-kinds", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
         return try decode_Void(rivetResult)

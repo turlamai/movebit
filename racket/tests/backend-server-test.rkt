@@ -333,6 +333,34 @@
               #:when (= (list-ref c 0) (list-ref qs 0)))
     c))
 (check-true (pair? still-open) "zero selection leaves the cue untouched")
+;; Confirmed acknowledgements report the actual newly settled kinds. Hold
+;; Focus so accelerated test ticks cannot supersede the open id.
+(define confirmed-id (list-ref still-open 0))
+(define confirmed-kinds (list-ref still-open 1))
+(define chosen-kind (car confirmed-kinds))
+(define-values (empty-confirmed _empty-confirmed-ev)
+  (call "acknowledge-cue-confirmed" confirmed-id '()))
+(check-equal? empty-confirmed '())
+(define-values (unknown-confirmed _unknown-confirmed-ev)
+  (call "acknowledge-cue-confirmed" -1 (list chosen-kind)))
+(check-equal? unknown-confirmed '())
+(define-values (one-confirmed _one-confirmed-ev)
+  (call "acknowledge-cue-confirmed" confirmed-id (list chosen-kind chosen-kind)))
+(check-equal? one-confirmed (list chosen-kind))
+(define-values (duplicate-confirmed duplicate-confirmed-ev)
+  (call "acknowledge-cue-confirmed" confirmed-id (list chosen-kind)))
+(check-equal? duplicate-confirmed '())
+(check-false (ormap (lambda (e) (equal? (car e) "cue-acknowledged"))
+                    duplicate-confirmed-ev))
+(define confirmed-residual
+  (for/first ([c (in-list (get-state "pending-cues"))]
+              #:when (= (list-ref c 0) confirmed-id))
+    c))
+(if (null? (cdr confirmed-kinds))
+    (check-false confirmed-residual)
+    (begin
+      (check-true (pair? confirmed-residual))
+      (check-equal? (list-ref confirmed-residual 1) (cdr confirmed-kinds))))
 (define-values (_quiet-release-result _quiet-release-ev) (call "set-quiet" #f))
 (check-true (void? _quiet-release-result))
 

@@ -585,25 +585,10 @@
 ;; snoozes every merged kind, Hide expires without claiming completion, and
 ;; the host confirms rendering so the ledger distinguishes pending/displayed.
 
-(define-rpc (acknowledge-cue [id : Int64] : Void)
+;; One settlement path for the legacy Void RPCs and the confirmed result.
+;; Only the orchestrator knows which kinds were actually settled.
+(define (settle-cue! id selected)
   (define rt (require-runtime))
-  (define acked (orchestrator-acknowledge-cue! (runtime-orchestrator rt) id))
-  (when (and acked (memq 'sit acked))
-    (cue-acknowledged
-     (CueAcknowledged (ReminderKind 'sit)
-                      (orchestrator-sit-acks-today (runtime-orchestrator rt)))))
-  (publish-pending-cues! rt)
-  (publish-stats! rt)
-  (void))
-
-;; Partial completion (2026-11-15 contract 只做了一部分): settle only the
-;; listed kinds of the merged invitation; the rest keep waiting in place.
-;; An empty list or unknown kinds is a no-op (零选择不提交). rivet >= 0.17.0
-;; recursively decodes (List <Enum>) arguments from their wire form
-;; (issue #480), so the handler receives ReminderKind DTOs.
-(define-rpc (acknowledge-cue-kinds [id : Int64] [kinds : (List ReminderKind)] : Void)
-  (define rt (require-runtime))
-  (define selected (map kind->symbol kinds))
   (define acked
     (orchestrator-acknowledge-cue! (runtime-orchestrator rt) id
                                    #:kinds selected))
@@ -613,6 +598,21 @@
                       (orchestrator-sit-acks-today (runtime-orchestrator rt)))))
   (publish-pending-cues! rt)
   (publish-stats! rt)
+  (or acked '()))
+
+(define-rpc (acknowledge-cue [id : Int64] : Void)
+  (settle-cue! id #f)
+  (void))
+
+;; Additive RPC: only newly self-reported Done kinds are returned. A stale
+;; id, duplicate response, or empty selection returns an empty list.
+;; Hosts may use this result for bounded feedback, never clinical proof.
+(define-rpc (acknowledge-cue-confirmed [id : Int64] [kinds : (List ReminderKind)] : (List ReminderKind))
+  (map symbol->kind (settle-cue! id (map kind->symbol kinds))))
+
+;; Legacy partial completion remains wire-compatible.
+(define-rpc (acknowledge-cue-kinds [id : Int64] [kinds : (List ReminderKind)] : Void)
+  (settle-cue! id (map kind->symbol kinds))
   (void))
 
 (define-rpc (snooze-cue [id : Int64] : Void)
