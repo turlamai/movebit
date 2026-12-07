@@ -527,68 +527,18 @@ void MainWindow::HandleHealthCue(rivet_app::HealthCue const& cue) {
   // fallback path.
   auto const weak = get_weak();
   if (cue.delivery == rivet_app::CueDelivery::character) {
-    if (model_.config.sound_enabled) {
+    // A character event supersedes the prior merged invitation. Invalidate
+    // reads issued before this event and bind response actions to its id
+    // immediately, rather than waiting for the next 30-second tick.
+    ++pending_revision_;
+    model_.pending_cues = {cue};
+    if (model_.config.sound_enabled && !model_.quiet && !model_.is_paused()) {
       ::MessageBeep(MB_ICONASTERISK);
     }
-    using State = MubiCompanion::MubiState;
-    State state = State::Idle;
-    switch (cue.action) {
-      case rivet_app::CueAction::stand_and_stretch: state = State::Stand; break;
-      case rivet_app::CueAction::drink_water: state = State::Water; break;
-      case rivet_app::CueAction::rest_eyes: state = State::Eyes; break;
-      default: state = State::Idle; break;
-    }
-    std::wstring message;
-    if (cue.kinds.size() > 1) {
-      // Racket merges simultaneous due events (also Focus resume) into
-      // ONE cue. The gesture shows its first kind; the text must name all.
-      std::vector<std::string> parts;
-      auto has = [&cue](rivet_app::ReminderKind kind) {
-        return std::find(cue.kinds.begin(), cue.kinds.end(), kind) !=
-               cue.kinds.end();
-      };
-      if (has(rivet_app::ReminderKind::sit))
-        parts.push_back(l10n::t("notif.sitTitle"));
-      if (has(rivet_app::ReminderKind::water))
-        parts.push_back(l10n::t("notif.waterTitle"));
-      if (has(rivet_app::ReminderKind::micro))
-        parts.push_back(l10n::t("micro.defaultTitle"));
-      std::string joined;
-      for (auto const& part : parts) {
-        if (!joined.empty()) joined += " / ";
-        joined += part;
-      }
-      message = wide(joined);
-    } else {
-      switch (cue.action) {
-        case rivet_app::CueAction::drink_water:
-          message = wide(movebit::pick_water()); break;
-        case rivet_app::CueAction::rest_eyes:
-          message = wide(l10n::t("micro.defaultTitle")); break;
-        case rivet_app::CueAction::stand_and_stretch:
-          message = wide(l10n::t("notif.sitTitle")); break;
-        default: break;
-      }
-    }
-    // 2026-11-15: the invitation card attached to the pet carries the
-    // composed heading + per-kind checklist; the character pose keeps the
-    // priority kind's meaning. The old joined message is retired.
-    companion_.bubble_title = wide(InvitationTitle(cue.kinds));
-    companion_.kind_labels.clear();
-    companion_.kind_symbols.clear();
-    companion_.kind_checked.clear();
-    for (auto const& kind : cue.kinds) {
-      char const* symbol = kind_symbol(kind);
-      companion_.kind_symbols.push_back(symbol);
-      companion_.kind_labels.push_back(
-          std::wstring(winrt::to_hstring(l10n::t(
-              "invite.itemDone", {l10n::A(l10n::t(kind_word_key(symbol)))}))));
-      companion_.kind_checked.push_back(true);
-    }
-    companion_.partial_expanded = false;
-    companion_.Show(state, L"");
-    CueDisplayed(cue.id);
+    SyncCompanionInvitation();
+    if (companion_.attending) CueDisplayed(cue.id);
     RefreshTrayState();
+    RefreshPendingCues();
     return;
   }
   if (model_.config.sound_enabled) {
@@ -670,23 +620,78 @@ void MainWindow::CueDisplayed(std::int64_t id) {
   (void)api_->cue_displayed_async(id, [](rivet_app::Result<void>) {});
 }
 
-void MainWindow::RefreshStatesAfterTick() {
-  if (api_ == nullptr) return;
+void MainWindow::SyncCompanionInvitation() {
+  using State = MubiCompanion::MubiState;
+  if (!system_backend_ready_ || SystemInactive()) return;
+  bool const suspended = model_.quiet || model_.is_paused();
+  if (companion_.quiet != suspended) companion_.SetQuiet(suspended);
+  if (suspended) return;
+  // The backend owns pending kinds and cue lifetime. A partial Done keeps
+  // the same id with fewer kinds; it does not emit a new health-cue event.
+  std::vector<rivet_app::ReminderKind> kinds;
+  for (auto const& cue : model_.pending_cues) {
+    if (cue.delivery != rivet_app::CueDelivery::character) continue;
+    for (auto kind : cue.kinds) {
+      if (std::find(kinds.begin(), kinds.end(), kind) == kinds.end())
+        kinds.push_back(kind);
+    }
+  }
+  if (kinds.empty()) {
+    if (companion_.attending || !companion_.NativeWindow()) companion_.ShowIdle();
+    return;
+  }
+  std::vector<std::string> symbols;
+  std::vector<std::wstring> labels;
+  for (auto kind : kinds) {
+    auto const symbol = kind_symbol(kind);
+    symbols.push_back(symbol);
+    labels.push_back(wide(l10n::t("invite.itemDone",
+                                  {l10n::A(l10n::t(kind_word_key(symbol)))})));
+  }
+  auto const title = wide(InvitationTitle(kinds));
+  auto has = [&](rivet_app::ReminderKind kind) {
+    return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
+  };
+  State const state = has(rivet_app::ReminderKind::water) ? State::Water :
+                      has(rivet_app::ReminderKind::sit) ? State::Stand : State::Eyes;
+  if (companion_.attending && companion_.NativeWindow() &&
+      companion_.anim_state == state && companion_.kind_symbols == symbols &&
+      companion_.kind_labels == labels && companion_.bubble_title == title) return;
+  companion_.bubble_title = title;
+  companion_.kind_symbols = std::move(symbols);
+  companion_.kind_labels = std::move(labels);
+  companion_.kind_checked.assign(kinds.size(), true);
+  companion_.partial_expanded = false;
+  companion_.Show(state, L"");
+}
+
+void MainWindow::RefreshPendingCues() {
+  if (!api_) return;
+  auto const revision = ++pending_revision_;
   auto const weak = get_weak();
   (void)api_->get_pending_cues_async(
-      [weak](rivet_app::Result<std::vector<rivet_app::HealthCue>> r) {
+      [weak, revision](rivet_app::Result<std::vector<rivet_app::HealthCue>> r) {
         if (auto self = weak.get()) {
-          self->dispatcher_.TryEnqueue([weak, r] {
+          self->dispatcher_.TryEnqueue([weak, revision, r] {
             if (auto w = weak.get()) {
+              if (revision != w->pending_revision_) return;
               try {
-                if (r.succeeded()) w->model_.pending_cues = r.get();
+                if (!r.succeeded()) return;
+                w->model_.pending_cues = r.get();
+                w->SyncCompanionInvitation();
+                w->RefreshTrayState();
               } catch (std::exception const&) {
               }
-              w->RefreshTrayState();
             }
           });
         }
       });
+}
+
+void MainWindow::RefreshStatesAfterTick() {
+  if (api_ == nullptr) return;
+  auto const weak = get_weak();
+  RefreshPendingCues();
   (void)api_->get_loops_async([weak](rivet_app::Result<
                                      std::vector<rivet_app::LoopInfo>> r) {
     if (auto self = weak.get()) {
@@ -707,6 +712,7 @@ void MainWindow::RefreshStatesAfterTick() {
         if (auto w = weak.get()) {
           try {
             w->model_.paused = r.get();
+            w->SyncCompanionInvitation();
             w->RefreshTodayCard();
           } catch (std::exception const&) {
           }
@@ -732,6 +738,7 @@ void MainWindow::ApplyConfig(rivet_app::ReminderConfig const& changed,
   l10n::g_language = language_;
   if (language_changed || announce) {
     ApplyTexts();
+    SyncCompanionInvitation();
   }
   RefreshTodayCard();
   RefreshHistoryCard();
@@ -1626,7 +1633,11 @@ void MainWindow::TogglePause() {
   // the 30 s tick; re-pull immediately so the status control flips now.
   auto const weak = get_weak();
   auto const pull = [weak](rivet_app::Result<void>) {
-    if (auto self = weak.get()) self->RefreshStatesAfterTick();
+    if (auto self = weak.get()) {
+      self->dispatcher_.TryEnqueue([weak] {
+        if (auto w = weak.get()) w->RefreshStatesAfterTick();
+      });
+    }
   };
   if (model_.is_paused()) {
     (void)api_->resume_async(pull);
@@ -1680,7 +1691,6 @@ void MainWindow::InitTray() {
   // items act on the whole merged invitation.
   tray_.on_cue_done = [this]() {
     AcknowledgeAllPending();
-    companion_.ShowAck();
     RefreshTrayState();
   };
   tray_.on_cue_confirm = [this]() { companion_.ExpandPartialChecklist(); };
@@ -1701,7 +1711,6 @@ void MainWindow::InitTray() {
   };
   companion_.on_done_all = [this]() {
     AcknowledgeAllPending();
-    companion_.ShowAck();
     RefreshTrayState();
   };
   companion_.on_later = [this]() {
@@ -1714,7 +1723,6 @@ void MainWindow::InitTray() {
   };
   companion_.on_partial_confirm = [this](std::vector<std::string> const& kinds) {
     AcknowledgePendingKinds(kinds);
-    companion_.ShowAck();
     RefreshTrayState();
   };
   companion_.on_menu_opened = [this]() { ShowCompanionMenu(); };
@@ -1772,21 +1780,39 @@ std::string InvitationTitle(std::vector<rivet_app::ReminderKind> const& kinds) {
 void MainWindow::AcknowledgeAllPending() {
   if (api_ == nullptr) return;
   for (auto const& cue : model_.pending_cues) {
-    (void)api_->acknowledge_cue_async(cue.id, [](rivet_app::Result<void>) {});
+    (void)api_->acknowledge_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
+      if (auto self = weak.get()) {
+        self->dispatcher_.TryEnqueue([weak] {
+          if (auto w = weak.get()) w->RefreshPendingCues();
+        });
+      }
+    });
   }
 }
 
 void MainWindow::SnoozeAllPending() {
   if (api_ == nullptr) return;
   for (auto const& cue : model_.pending_cues) {
-    (void)api_->snooze_cue_async(cue.id, [](rivet_app::Result<void>) {});
+    (void)api_->snooze_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
+      if (auto self = weak.get()) {
+        self->dispatcher_.TryEnqueue([weak] {
+          if (auto w = weak.get()) w->RefreshPendingCues();
+        });
+      }
+    });
   }
 }
 
 void MainWindow::DismissAllPending() {
   if (api_ == nullptr) return;
   for (auto const& cue : model_.pending_cues) {
-    (void)api_->dismiss_cue_async(cue.id, [](rivet_app::Result<void>) {});
+    (void)api_->dismiss_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
+      if (auto self = weak.get()) {
+        self->dispatcher_.TryEnqueue([weak] {
+          if (auto w = weak.get()) w->RefreshPendingCues();
+        });
+      }
+    });
   }
 }
 
@@ -1806,7 +1832,13 @@ void MainWindow::AcknowledgePendingKinds(
     }
     if (settled.empty()) continue;
     (void)api_->acknowledge_cue_kinds_async(
-        cue.id, settled, [](rivet_app::Result<void>) {});
+        cue.id, settled, [weak = get_weak()](rivet_app::Result<void>) {
+      if (auto self = weak.get()) {
+        self->dispatcher_.TryEnqueue([weak] {
+          if (auto w = weak.get()) w->RefreshPendingCues();
+        });
+      }
+    });
   }
 }
 
@@ -1911,7 +1943,6 @@ void MainWindow::ShowCompanionMenu() {
     case kMenuOpen: BringToForeground(); break;
     case kMenuCueDone:
       AcknowledgeAllPending();
-      companion_.ShowAck();
       RefreshTrayState();
       break;
     case kMenuCueConfirm:
