@@ -1,6 +1,11 @@
 """Portable unit tests for resource evidence calculations (no desktop needed)."""
 import importlib.util
+import json
 from pathlib import Path
+import platform
+import subprocess
+import sys
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location(
@@ -57,6 +62,44 @@ class ResourceTests(unittest.TestCase):
         self.assertEqual(sampler.metrics(b, None, 0)["threads"], 6)
         with self.assertRaises(RuntimeError):
             sampler.metrics(b, a, 1)
+
+    @unittest.skipUnless(platform.system() in ("Darwin", "Windows"),
+                         "native collectors only support the shipped desktop OSes")
+    def test_native_collection_smoke(self):
+        # A controlled child is independent of the sampler, with no app or
+        # personal profile needed. This verifies collection, not app efficiency.
+        target = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(180)"])
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                output = Path(tmp) / "sample.jsonl"
+                command = [sys.executable, str(Path(sampler.__file__)),
+                           "--pid", str(target.pid), "--mode", "visible",
+                           "--commit", "collector-smoke", "--output", str(output),
+                           "--warmup", "0", "--duration", "2", "--interval", "2"]
+                subprocess.run(command, check=True, timeout=100)
+                records = [json.loads(line) for line in output.read_text(
+                    encoding="utf-8").splitlines()]
+                self.assertEqual(len(records), 4)
+                self.assertEqual(records[0]["root_pid"], target.pid)
+                self.assertEqual(records[0]["type"], "metadata")
+                self.assertEqual(records[-1], {"type": "complete", "samples": 2})
+                first, second = records[1:3]
+                self.assertEqual(first["type"], "sample")
+                self.assertIsNone(first["cpu_percent_one_core"])
+                self.assertEqual(second["type"], "sample")
+                self.assertGreaterEqual(second["cpu_percent_one_core"], 0)
+                self.assertGreater(second["rss_bytes"], 0)
+                self.assertEqual(second["processes"], 1)
+                self.assertGreater(second["elapsed_seconds"], first["elapsed_seconds"])
+                if platform.system() == "Windows":
+                    self.assertGreater(second["threads"], 0)
+                    self.assertGreater(second["handles"], 0)
+                else:
+                    self.assertIsNone(second["threads"])
+                    self.assertIsNone(second["handles"])
+        finally:
+            target.terminate()
+            target.wait(timeout=15)
 
 
 if __name__ == "__main__":
