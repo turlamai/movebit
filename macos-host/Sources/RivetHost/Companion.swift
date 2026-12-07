@@ -1129,7 +1129,7 @@ final class CompanionController: NSObject {
         }
         // NSPanel never activates the app; outside the pointer-proximity
         // flip the whole window ignores mouse events (#54 fallback).
-        if !menuTracking && !panel.isVisible { panel.orderFrontRegardless() }
+        if !menuTracking { panel.orderFrontRegardless() }
         startProximityMonitor()
         startAmbientIfEligible()
     }
