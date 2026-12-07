@@ -88,6 +88,10 @@ jobs:
         run: |
           raco rivet i18n
           git diff --exit-code -- windows/GeneratedI18n.hpp macos-host/Sources/RivetHost/GeneratedI18n.swift
+      - name: Verify generated backend bindings against pinned Rivet
+        if: runner.os == 'Linux'
+        shell: bash
+        run: raco rivet generate --check --json
       - name: Windows registry autostart probe
         if: runner.os == 'Windows'
         shell: pwsh
