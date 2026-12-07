@@ -1888,7 +1888,19 @@ enum MenuCmd : UINT {
 }  // namespace
 
 void MainWindow::ShowCompanionMenu() {
-  if (companion_.NativeWindow() == nullptr) return;
+  if (companion_.NativeWindow() == nullptr || SystemInactive()) return;
+  // TrackPopupMenuEx runs a nested message loop. Bind health response
+  // commands to the invitation that existed when the menu was opened.
+  // Compare kinds as well as ids: partial completion retains its id.
+  auto pending_snapshot = [this]() {
+    std::vector<std::pair<std::int64_t, std::vector<rivet_app::ReminderKind>>> snapshot;
+    for (auto const& cue : model_.pending_cues)
+      snapshot.emplace_back(cue.id, cue.kinds);
+    return snapshot;
+  };
+  auto const opened_cues = pending_snapshot();
+  bool const opened_quiet = model_.quiet;
+  bool const opened_paused = model_.is_paused();
   HMENU menu = ::CreatePopupMenu();
   if (!menu) return;
   auto add = [&](wchar_t const* label, bool enabled, UINT cmd) {
@@ -1958,6 +1970,17 @@ void MainWindow::ShowCompanionMenu() {
     ::PostMessageW(owner, WM_NULL, 0, 0);
   }
   ::DestroyMenu(menu);
+  if (SystemInactive()) return;
+  bool const cue_action = chosen == kMenuCueDone || chosen == kMenuCueConfirm ||
+                          chosen == kMenuCueLater || chosen == kMenuCueHide;
+  if (cue_action &&
+      (opened_cues != pending_snapshot() || opened_quiet != model_.quiet ||
+       opened_paused != model_.is_paused())) {
+    // Do not apply an action chosen in an old menu to a replacement
+    // invitation. The user may reopen the menu for the current cue.
+    RefreshPendingCues();
+    return;
+  }
   switch (chosen) {
     case kMenuOpen: BringToForeground(); break;
     case kMenuCueDone:
