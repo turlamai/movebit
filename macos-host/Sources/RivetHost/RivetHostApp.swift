@@ -151,6 +151,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onConfigChanged = { [weak self] in self?.handleConfigChanged() }
         model.onCue = { [weak self] cue in self?.handleHealthCue(cue) }
         model.onPendingCuesChanged = { [weak self] in self?.syncCuePresentation() }
+        model.onConfirmedCompletion = { [weak self] in
+            guard let self, !self.systemInactive, let model = self.model,
+                  !model.quiet, !model.isPaused, model.pendingCues.isEmpty else { return }
+            self.companion?.showAck()
+        }
         // Restart-install handoff: the backend staged the update and spawned
         // the apply helper; quitting lets it swap the bundle and relaunch.
         // The handoff quit must not hit the exit-confirmation dialog.
@@ -197,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func syncSystemState() {
         if systemInactive {
+            model?.invalidateCuePresentation()
             companion?.hide()
             microController?.tuckAway()
         }
@@ -250,7 +256,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         companion?.onDoneAll = { [weak self] in
             guard let self, let model = self.model else { return }
             model.acknowledgeAllPending()
-            self.companion?.showAck()
         }
         companion?.onLater = { [weak self] in
             guard let self, let model = self.model else { return }
@@ -262,15 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         companion?.onConfirmPartial = { [weak self] symbols in
             guard let self, let model = self.model else { return }
-            for cue in model.pendingCues {
-                let selected = cue.kinds
-                    .map { $0.rawValue }
-                    .filter { symbols.contains($0) }
-                if !selected.isEmpty {
-                    model.acknowledgeCueKinds(cue.id, kinds: selected)
-                }
-            }
-            self.companion?.showAck()
+            model.acknowledgeSelectedPending(symbols)
         }
         companion?.onMenuButton = { [weak self] rect, surface in
             self?.popupCompanionMenu(at: rect, avoiding: surface)
@@ -353,7 +350,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                  identifier: "tray-cue-done",
                                  handler: { [weak self] in
                                      self?.model?.acknowledgeAllPending()
-                                     self?.companion?.showAck()
                                  }))
             items.append(.action(label: L10n.t("tray.confirmIndividually"),
                                  identifier: "tray-cue-partial",
