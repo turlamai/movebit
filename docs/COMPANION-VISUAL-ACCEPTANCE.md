@@ -20,6 +20,9 @@ Record the candidate commit, OS version, display scale, locale, theme, and packa
 | Held, landed, completion, later | Smooth feedback; no abrupt stale animation |
 | Drag and pat | Drag does not trigger pat; pat does not complete a reminder |
 | Reminder replacement during capture (Windows) | Hold on an existing invitation action, trigger a different cue or Focus transition, then release. No stale click reaches the replacement invitation, no interrupted drag position is saved, and the next ordinary click works. |
+| Reminder replacement while companion menu is open (Windows) | Open the companion's menu on a cue; change the backend invitation id or remaining kinds before selecting a response. The stale command does not settle the replacement. Reopening shows current actions. |
+| Backend reconciliation (Windows) | Complete one kind of a merged invitation; remaining kinds appear promptly after the RPC response. Done/Later/Hide remove only the settled invitation. An older pending-state read cannot overwrite a newer cue. |
+| Failed invitation compositor update (Windows, fault-injection) | If the replacement layered-window update fails, the previous actionable pixels disappear, no new display acknowledgement is sent, and the pending backend cue remains available for retry. Requires an instrumented fault or native test harness; do not mark passed without evidence. |
 | Hide or lock during interaction | Interrupt a press or drag, then restore the companion. Temporary capture/monitors are released, no hidden window reopens from a stale timer, and idle gestures resume only when eligible. |
 | Reduced motion | Respects system setting; no unnecessary repetitive gestures |
 | Live reduced-motion toggle | Disable animations during an autonomous gesture; it settles and no new gestures start. Re-enable without restarting the app; ordinary waiting gestures resume after a fresh interval, no overdue rare action plays. Hidden and Focus states remain quiet. |
