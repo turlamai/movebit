@@ -842,6 +842,7 @@ final class CompanionController: NSObject {
     private var panel: CompanionPanel?
     private var presentation = CompanionPresentation()
     private var host: CompanionHostingView?
+    private var layoutRefreshQueued = false
     private var moodResetTask: Task<Void, Never>?
     private var ambientTask: Task<Void, Never>?
     private var ambientSince: ContinuousClock.Instant?
@@ -950,12 +951,14 @@ final class CompanionController: NSObject {
         let becameSuspended = suspended && !self.suspended
         let newCue = nextInvitation != nil && nextInvitation != presentation.invitation
         self.suspended = suspended
-        if presentation.invitation != nextInvitation {
+        let invitationChanged = presentation.invitation != nextInvitation
+        if invitationChanged {
             presentation.invitation = nextInvitation
         }
         if becameSuspended || newCue { cancelTransientMood() }
         settleBaseExpression()
         ensurePresented()
+        if invitationChanged { refreshVisibleLayout() }
     }
 
     func setSuspended(_ enabled: Bool) {
@@ -1108,9 +1111,14 @@ final class CompanionController: NSObject {
     // MARK: surface management
 
     private func refreshVisibleLayout() {
-        // SwiftUI must process the published state before measuring the hosting view.
+        // Coalesce publications and AppKit resize notifications. SwiftUI can
+        // resize its hosting window after the synchronous fitting-size pass.
+        guard !layoutRefreshQueued else { return }
+        layoutRefreshQueued = true
         Task { @MainActor [weak self] in
-            guard let self, self.panel?.isVisible == true else { return }
+            guard let self else { return }
+            self.layoutRefreshQueued = false
+            guard self.panel?.isVisible == true else { return }
             self.relayout()
         }
     }
@@ -1301,13 +1309,16 @@ final class CompanionController: NSObject {
         if panel.contentRect(forFrameRect: panel.frame).size != size {
             panel.setContentSize(size)
         }
+        // Dock against the actual frame after setContentSize, rather than
+        // a potentially stale SwiftUI fitting size.
+        let frameSize = panel.frame.size
         let safe = screen.visibleFrame
         // Reduce the margin on a small work area; never compute a
         // negative travel range or place an oversized panel off the top/left.
-        let clearanceX = min(16, max(0, (safe.width - size.width) / 2))
-        let clearanceY = min(16, max(0, (safe.height - size.height) / 2))
-        let travelW = max(0, safe.width - size.width - 2 * clearanceX)
-        let travelH = max(0, safe.height - size.height - 2 * clearanceY)
+        let clearanceX = min(16, max(0, (safe.width - frameSize.width) / 2))
+        let clearanceY = min(16, max(0, (safe.height - frameSize.height) / 2))
+        let travelW = max(0, safe.width - frameSize.width - 2 * clearanceX)
+        let travelH = max(0, safe.height - frameSize.height - 2 * clearanceY)
         let x: CGFloat
         let y: CGFloat
         if freeX >= 0 && freeY >= 0 {
@@ -1574,6 +1585,14 @@ enum MoveCommandDirection {
 }
 
 extension CompanionController: NSWindowDelegate {
+    /// NSHostingView can grow the panel asynchronously after a published
+    /// invitation becomes visible. Re-dock when the actual frame changes,
+    /// without waiting for a pat or another backend tick.
+    func windowDidResize(_ notification: Notification) {
+        guard !dragging, !menuTracking else { return }
+        refreshVisibleLayout()
+    }
+
     /// Debounced persistence while the user drags Mubi. Programmatic moves
     /// (relayout, reset) happen with no mouse buttons held — they must never
     /// be saved as a new home.

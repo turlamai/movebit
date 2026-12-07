@@ -15,6 +15,7 @@ Record the candidate commit, OS version, display scale, locale, theme, and packa
 | Menu with invitation and caption | No overlap that obscures controls; Escape dismisses without recording a cue |
 | Reaction caption, English and Chinese | Entire localized sentence visible, no clipping or unexpected ellipsis |
 | Caption appearance/disappearance | Pet remains within work area; no distracting jumps |
+| First invitation appears at bottom-right (macOS) | Without any pat, click or subsequent backend refresh, the entire panel and its controls fit on screen. The packaged AX test checks the initial invitation and post-pat geometry; inspect both screenshots for clipping. |
 | Waiting, greeting, happy, wink, peek | Coherent eyes and mouth, no malformed geometry |
 | Water, move, eye rest, focus, sleep | Recognizable props, calm expressions and no distorted paths |
 | Held, landed, completion, later | Smooth feedback; no abrupt stale animation |
