@@ -332,6 +332,7 @@ void MainWindow::SyncSystemState() {
     ++pending_revision_;
     micro_.Dismiss();
     toast_.Dismiss();
+    RefreshTrayState();
   }
   ++system_revision_;
   if (!system_backend_ready_ || !api_ || system_rpc_pending_) return;
@@ -732,6 +733,7 @@ void MainWindow::RefreshStatesAfterTick() {
           try {
             w->model_.paused = r.get();
             w->SyncCompanionInvitation();
+            w->RefreshTrayState();
             w->RefreshTodayCard();
           } catch (std::exception const&) {
           }
@@ -1712,7 +1714,10 @@ void MainWindow::InitTray() {
     AcknowledgeAllPending();
     RefreshTrayState();
   };
-  tray_.on_cue_confirm = [this]() { companion_.ExpandPartialChecklist(); };
+  tray_.on_cue_confirm = [this]() {
+    if (!SystemInactive() && !model_.quiet && !model_.is_paused() &&
+        companion_.attending) companion_.ExpandPartialChecklist();
+  };
   tray_.on_cue_later = [this]() {
     SnoozeAllPending();
     RefreshTrayState();
@@ -1797,7 +1802,7 @@ std::string InvitationTitle(std::vector<rivet_app::ReminderKind> const& kinds) {
 
 // The 2026-11-15 invitation acts on the WHOLE merged invitation.
 void MainWindow::AcknowledgeAllPending() {
-  if (api_ == nullptr) return;
+  if (api_ == nullptr || SystemInactive() || model_.quiet || model_.is_paused()) return;
   for (auto const& cue : model_.pending_cues) {
     (void)api_->acknowledge_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
       if (auto self = weak.get()) {
@@ -1810,7 +1815,7 @@ void MainWindow::AcknowledgeAllPending() {
 }
 
 void MainWindow::SnoozeAllPending() {
-  if (api_ == nullptr) return;
+  if (api_ == nullptr || SystemInactive() || model_.quiet || model_.is_paused()) return;
   for (auto const& cue : model_.pending_cues) {
     (void)api_->snooze_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
       if (auto self = weak.get()) {
@@ -1823,7 +1828,7 @@ void MainWindow::SnoozeAllPending() {
 }
 
 void MainWindow::DismissAllPending() {
-  if (api_ == nullptr) return;
+  if (api_ == nullptr || SystemInactive() || model_.quiet || model_.is_paused()) return;
   for (auto const& cue : model_.pending_cues) {
     (void)api_->dismiss_cue_async(cue.id, [weak = get_weak()](rivet_app::Result<void>) {
       if (auto self = weak.get()) {
@@ -1839,7 +1844,8 @@ void MainWindow::DismissAllPending() {
 // the residual kinds keep waiting in place.
 void MainWindow::AcknowledgePendingKinds(
     std::vector<std::string> const& kinds) {
-  if (api_ == nullptr || kinds.empty()) return;
+  if (api_ == nullptr || kinds.empty() || SystemInactive() ||
+      model_.quiet || model_.is_paused()) return;
   for (auto const& cue : model_.pending_cues) {
     std::vector<rivet_app::ReminderKind> settled;
     for (auto const& kind : cue.kinds) {
@@ -2095,14 +2101,23 @@ void MainWindow::RefreshSegmentTitles() {
 void MainWindow::RefreshTrayState() {
   bool has_sit = false;
   bool has_micro = false;
-  if (!model_.pending_cues.empty()) {
-    for (auto const& kind : model_.pending_cues.back().kinds) {
-      has_sit = has_sit || kind == rivet_app::ReminderKind::sit;
-      has_micro = has_micro || kind == rivet_app::ReminderKind::micro;
+  TrayUi::CueIdentity identity;
+  bool const suppressed = SystemInactive() || model_.quiet || model_.is_paused();
+  if (!suppressed) {
+    for (auto const& cue : model_.pending_cues) {
+      unsigned kinds = 0;
+      for (auto kind : cue.kinds) {
+        switch (kind) {
+          case rivet_app::ReminderKind::sit: kinds |= 1u; has_sit = true; break;
+          case rivet_app::ReminderKind::water: kinds |= 2u; break;
+          case rivet_app::ReminderKind::micro: kinds |= 4u; has_micro = true; break;
+        }
+      }
+      if (kinds != 0) identity.emplace_back(cue.id, kinds);
     }
   }
-  tray_.RefreshCueState(!model_.pending_cues.empty(), model_.quiet, has_sit,
-                        has_micro);
+  bool const open = !identity.empty();
+  tray_.RefreshCueState(open, model_.quiet, has_sit, has_micro, std::move(identity));
 }
 
 void MainWindow::HideToTray() {
