@@ -653,10 +653,10 @@ void MainWindow::SyncCompanionInvitation() {
   for (auto kind : kinds) {
     auto const symbol = kind_symbol(kind);
     symbols.push_back(symbol);
-    labels.push_back(wide(l10n::t("invite.itemDone",
-                                  {l10n::A(l10n::t(kind_word_key(symbol)))})));
+    labels.push_back(std::wstring(wide(l10n::t("invite.itemDone",
+                                  {l10n::A(l10n::t(kind_word_key(symbol)))})).c_str()));
   }
-  auto const title = wide(InvitationTitle(kinds));
+  auto const title = std::wstring(wide(InvitationTitle(kinds)).c_str());
   auto has = [&](rivet_app::ReminderKind kind) {
     return std::find(kinds.begin(), kinds.end(), kind) != kinds.end();
   };
