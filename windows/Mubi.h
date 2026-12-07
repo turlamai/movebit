@@ -368,8 +368,14 @@ struct MubiCompanion {
   }
 
   void Dismiss() {
+    // Invalidate capture before ReleaseCapture/DestroyWindow: Win32 can
+    // synchronously send WM_CAPTURECHANGED, which otherwise saves an
+    // interrupted drag and restarts the idle timer during teardown.
+    press_active = false;
+    press_pet = false;
     pointer_hot = false;
     dragging = false;
+    if (hwnd != nullptr && ::GetCapture() == hwnd) ::ReleaseCapture();
     display_reflow_pending_ = false;
     mubi_trace("dismiss:enter");
     StopProximity();
@@ -1864,7 +1870,9 @@ struct MubiCompanion {
 
   void SchedulePlay(bool attending) {
     if (play_timer) play_timer.Stop();
-    if (hwnd == nullptr || motion == "still" || quiet || attending || pat_expression || anim_state != MubiState::Idle) return;
+    if (hwnd == nullptr || motion == "still" || quiet || attending ||
+        pat_expression || press_active || dragging || menu_tracking ||
+        anim_state != MubiState::Idle) return;
     BOOL client_animation_enabled = TRUE;
     if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
                                 &client_animation_enabled, 0) &&
@@ -1882,11 +1890,14 @@ struct MubiCompanion {
           return;
         }
         if (this->attending || anim_state != MubiState::Idle || pat_expression || dragging || press_active || menu_tracking) {
-          SchedulePlay(this->attending);
+          StopPlay();
           return;
         }
         BOOL allowed = TRUE;
-        if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) return;
+        if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) {
+          StopPlay();
+          return;
+        }
         int const choice = std::uniform_int_distribution<int>(0, 11)(pat_random_);
         auto const now = ::GetTickCount64();
         bool const yawn = ambient_since_ && now - ambient_since_ >= 480000 &&
