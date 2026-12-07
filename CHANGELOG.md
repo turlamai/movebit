@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased (0.1.3 candidate)
+
+Publication date and version are set only after the release checks pass.
+
+### Changed
+
+- Make Mubi a quieter, more expressive companion with occasional blinks, fin gestures, head tilts, stretches and yawns. Respect reduced-motion preferences and suspend idle gestures during interaction and Focus.
+- Refine context-sensitive petting reactions and greeting, hydration and happy expressions while keeping petting independent of health completion.
+- Improve keyboard accessibility on the product website.
+
+### Fixed
+
+- Confirm newly completed reminder kinds with the backend before celebrating, preserve unanswered kinds and avoid duplicate completion or stale interaction feedback.
+- Restore the companion safely after lock, sleep, capture interruption and display changes. Keep invitations attached to the character and re-dock macOS panels when their content changes size.
+- Handle long unobserved activity gaps and pause expiry without counting the gap as active time; improve Windows idle sampling resource handling.
+- Harden Windows update-launch and rollback regression coverage, menu command identity, pointer capture and layered-window presentation.
+
+### Verification
+
+- Add native accessibility and on-screen geometry assertions, companion artwork and shared-icon checks, and portable updater fixtures. The combined candidate still requires exact-commit CI, actual visual review and resource measurements before publication.
+
 ## [0.1.2] - 2026-12-01
 
 ### Fixed
