@@ -1046,6 +1046,27 @@ final class CompanionController: NSObject {
     }
 
     func hide() {
+        // Hiding during a captured press (sleep/lock, for example) must
+        // release the temporary global monitor. Never save an interrupted
+        // drag or leave its held expression/quiet eligibility behind.
+        let wasDragging = dragging
+        if wasDragging, let originalPosition = dragOrigin, let panel {
+            panel.setFrameOrigin(originalPosition)
+            clampIntoWorkArea()
+        }
+        dragging = false
+        dragStart = nil
+        dragOrigin = nil
+        removeGlobalDragMonitors()
+        placementSaveTask?.cancel()
+        placementSaveTask = nil
+        if wasDragging {
+            moodResetTask?.cancel()
+            moodResetTask = nil
+            presentation.dragTilt = 0
+            presentation.chat = false
+            presentation.expression = baseExpression
+        }
         cancelPatMood()
         stopAmbient()
         proximityTask?.cancel()
@@ -1337,9 +1358,13 @@ final class CompanionController: NSObject {
                     self.proximityTask = nil
                     return
                 }
-                let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
-                if panel.ignoresMouseEvents != !hittable {
-                    panel.ignoresMouseEvents = !hittable
+                // Keep the captured press interactive until release, even
+                // when the pointer leaves the panel before the drag threshold.
+                if self.dragStart == nil && !self.dragging {
+                    let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
+                    if panel.ignoresMouseEvents != !hittable {
+                        panel.ignoresMouseEvents = !hittable
+                    }
                 }
                 do { try await Task.sleep(nanoseconds: 100_000_000) }
                 catch { return }
@@ -1478,9 +1503,14 @@ final class CompanionController: NSObject {
                 panel.setFrameOrigin(originalPosition)
                 clampIntoWorkArea()
             }
+            // Cancel any earlier pat/landing reset before deriving the
+            // quiet or invitation expression for the cancelled drag.
+            moodResetTask?.cancel()
+            moodResetTask = nil
             presentation.chat = false
             settleBaseExpression()
             if panel != nil { refreshVisibleLayout() }
+            startAmbientIfEligible()
         }
     }
 
@@ -1495,9 +1525,11 @@ final class CompanionController: NSObject {
         case .up: frame.origin.y += 8
         case .down: frame.origin.y -= 8
         }
+        stopAmbient()
         panel.setFrameOrigin(frame.origin)
         clampIntoWorkArea()
         savePlacement()
+        startAmbientIfEligible()
     }
 
     /// Convert the placed origin back into per-mille of the usable travel
