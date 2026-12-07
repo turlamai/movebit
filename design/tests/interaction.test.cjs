@@ -104,6 +104,18 @@ test('new scheduled cue supersedes a recent pat without recording completion',()
  assert.deepEqual(f.state().pending,[2]);
  assert.deepEqual(f.state().done,[0,0,0]);
 },'prototype/desktop.html',{pending:[],focus:false,minutes:19,sitting:0,done:[0,0,0]}));
+test('open eyes contain a grouped highlight that follows the blink',()=>withFixture(f=>{
+ const eyes=[...f.q('.pet-desktop .mubi-face').querySelectorAll('.mubi-open-eye')];
+ assert.equal(eyes.length,2);
+ for(const eye of eyes){assert.ok(eye.querySelector('ellipse'));assert.ok(eye.querySelector('circle'));}
+},'prototype/desktop.html',{pending:[],focus:false}));
+test('water invitation has relaxed closed eyes, cup and no open-eye highlights',()=>withFixture(f=>{
+ const pet=f.q('.pet-desktop');
+ assert.equal(pet.dataset.expression,'water');
+ assert.equal(pet.querySelectorAll('.mubi-open-eye').length,0);
+ assert.ok(pet.querySelector('.mubi-prop'));
+ assert.deepEqual(f.state().pending,[1]);
+},'prototype/desktop.html',{pending:[1],focus:false,done:[0,0,0]}));
 test('Focus suppresses autonomous motion',()=>withFixture(f=>{f.clock.tick(13000);assert.equal(f.q('.pet-desktop').dataset.ambient,undefined);},'prototype/desktop.html',{pending:[],focus:true}));
 test('rapid pats do not restart the current reaction',()=>withFixture(f=>{
  f.action('pet');const pet=f.q('.pet-character');
