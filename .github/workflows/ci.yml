@@ -61,6 +61,11 @@ jobs:
       - uses: Bogdanp/setup-racket@v1.16
         with:
           version: stable
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Resource evidence calculation and native collector smoke
+        run: python scripts/acceptance/test-sample-resources.py -v
       - name: Version preflight (VERSION == rivet.rktd)
         shell: bash
         run: bash scripts/check-release-version.sh
