@@ -104,9 +104,15 @@ final class MoveBitModel: ObservableObject {
     @Published var outcomes: [CueOutcomeTotals] = []
     /// Cues currently pending or on screen (the backend's reconciliation view).
     /// All writes go through `setPendingCues` so presentation observers fire.
-    @Published var pendingCues: [HealthCue] = [] {
-        didSet { onPendingCuesChanged?() }
+    @Published private(set) var pendingCues: [HealthCue] = [] {
+        didSet {
+            cueMenuRevision &+= 1
+            onPendingCuesChanged?()
+        }
     }
+    // Separate from the completion-feedback revision: partial settlement
+    // legitimately changes the menu without invalidating its own feedback.
+    private(set) var cueMenuRevision: UInt64 = 0
     @Published var quiet = false
     @Published var history: [DayStats] = []
     @Published var historyDays = 7
@@ -121,6 +127,10 @@ final class MoveBitModel: ObservableObject {
     /// The open-cue ledger changed: the tray cue actions and the companion's
     /// idle/cue pose re-derive from `pendingCues`.
     var onPendingCuesChanged: (() -> Void)?
+    /// A confirmed explicit Done settled the final open invitation.
+    var onConfirmedCompletion: (() -> Void)?
+    private var pendingReadRevision: UInt64 = 0
+    private var presentationRevision: UInt64 = 0
     /// A self-reported sit acknowledgment landed (milestone cheer source).
     var onSitAcknowledged: ((Int64) -> Void)?
     /// The restart-install handoff: after the backend staged the payload and
@@ -273,14 +283,18 @@ final class MoveBitModel: ObservableObject {
                 if let api = api() {
                     if let l = try? await api.get_loops() { loops = l }
                     if let p = try? await api.get_paused() { paused = p }
-                    if let q = try? await api.get_pending_cues() { pendingCues = q }
+                    _ = await refreshPendingCues(api)
                     if let o = try? await api.get_cue_outcomes() { outcomes = o }
                 }
             }
         case .health_cue(let cue):
             // The backend planned the delivery (character / notification /
             // quiet); quiet cues never arrive here, they queue backend-side.
-            pendingCues.append(cue)
+            // The ledger supersedes older invitations into the new cue.
+            // A snapshot requested before this event must not restore one.
+            pendingReadRevision &+= 1
+            presentationRevision &+= 1
+            pendingCues = [cue]
             onCue?(cue)
         case .cue_acknowledged(let acked):
             // Milestone cheer source (3/5/8 self-reported sit claims).
@@ -370,34 +384,93 @@ final class MoveBitModel: ObservableObject {
 
     // MARK: cue actions (the v1 lifecycle: Done / Later / Hide)
 
-    /// Done — self-reported acknowledgement. The backend never counts it as
-    /// proof that water was drunk or a break taken.
-    func acknowledgeCue(_ id: Int64) {
-        guard let api = api() else { return }
-        Task {
-            try? await api.acknowledge_cue(id: id)
-            if let q = try? await api.get_pending_cues() { pendingCues = q }
+    /// Only the newest issued read may replace the model's ledger.
+    @discardableResult
+    private func refreshPendingCues(_ api: RivetAPI) async -> Bool {
+        pendingReadRevision &+= 1
+        let revision = pendingReadRevision
+        guard let snapshot = try? await api.get_pending_cues(),
+              revision == pendingReadRevision else { return false }
+        // A repeated snapshot must not invalidate SwiftUI or rebuild a
+        // native menu. Include the entire wire DTO, not only the cue id:
+        // partial acknowledgement keeps its id and changes its kinds.
+        if !samePendingCues(snapshot, pendingCues) {
+            pendingCues = snapshot
+        }
+        return true
+    }
+
+    private func samePendingCues(_ lhs: [HealthCue], _ rhs: [HealthCue]) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        return zip(lhs, rhs).allSatisfy { pair in
+            let (a, b) = pair
+            return a.id == b.id && a.kinds == b.kinds &&
+                a.action == b.action && a.delivery == b.delivery &&
+                a.animated == b.animated && a.due_at_ms == b.due_at_ms &&
+                a.expires_at_ms == b.expires_at_ms
         }
     }
 
-    /// Partial completion (2026-11-15 contract 只做了一部分): settle only
-    /// the listed kinds of the merged cue; the rest keep waiting in place.
-    /// Zero selection is a backend no-op (零选择不提交).
+    /// Invalidate in-flight presentation feedback on lock/sleep/focus.
+    func invalidateCuePresentation() {
+        presentationRevision &+= 1
+        pendingReadRevision &+= 1
+        cueMenuRevision &+= 1
+    }
+
+    private func acknowledgeSelections(
+        _ selections: [(Int64, [RivetTypes.ReminderKind])], feedback: Bool
+    ) {
+        guard !selections.isEmpty, let api = api() else { return }
+        // A manually started guided break may finish while reminders are
+        // paused. Only the companion's invitation response is suppressed.
+        if feedback && (quiet || isPaused) { return }
+        let revision = presentationRevision
+        Task {
+            var confirmed = false
+            for (id, kinds) in selections where !kinds.isEmpty {
+                // A queued companion command is no longer valid after a
+                // new invitation, lock, Focus or pause transition. Guided
+                // sessions are deliberate actions bound to their own id.
+                if feedback && (revision != presentationRevision || quiet || isPaused) { break }
+                if let settled = try? await api.acknowledge_cue_confirmed(id: id, kinds: kinds),
+                   !settled.isEmpty {
+                    confirmed = true
+                }
+            }
+            let refreshed = await refreshPendingCues(api)
+            // The RPC must return actual newly settled kinds, and the latest
+            // ledger must be empty. A residual or replacement cue wins over
+            // celebration; neither transport success nor expiry is Done.
+            if feedback, confirmed, refreshed, pendingCues.isEmpty,
+               revision == presentationRevision, !quiet, !isPaused {
+                onConfirmedCompletion?()
+            }
+        }
+    }
+
+    /// Guided breaks address the captured cue id, not the newest cue.
     func acknowledgeCueKinds(_ id: Int64, kinds: [String]) {
-        guard !kinds.isEmpty, let api = api() else { return }
-        // Wire symbols ("sit"/"water"/"micro") -> generated enum values.
         let mapped = kinds.compactMap(RivetTypes.ReminderKind.init(rawValue:))
-        guard mapped.count == kinds.count else { return }
-        Task {
-            try? await api.acknowledge_cue_kinds(id: id, kinds: mapped)
-            if let q = try? await api.get_pending_cues() { pendingCues = q }
-        }
+        guard !mapped.isEmpty, mapped.count == kinds.count else { return }
+        acknowledgeSelections([(id, mapped)], feedback: false)
     }
 
-    /// Apply a cue action to EVERY open cue of the merged invitation (the
-    /// invitation is one surface; the backend normally holds exactly one).
+    func acknowledgeCue(_ id: Int64) {
+        guard let cue = pendingCues.first(where: { $0.id == id }) else { return }
+        acknowledgeSelections([(id, cue.kinds)], feedback: false)
+    }
+
     func acknowledgeAllPending() {
-        for cue in pendingCues { acknowledgeCue(cue.id) }
+        acknowledgeSelections(pendingCues.map { ($0.id, $0.kinds) }, feedback: true)
+    }
+
+    func acknowledgeSelectedPending(_ symbols: [String]) {
+        let selected = pendingCues.compactMap { cue -> (Int64, [RivetTypes.ReminderKind])? in
+            let kinds = cue.kinds.filter { symbols.contains($0.rawValue) }
+            return kinds.isEmpty ? nil : (cue.id, kinds)
+        }
+        acknowledgeSelections(selected, feedback: true)
     }
 
     func snoozeAllPending() {
@@ -414,7 +487,7 @@ final class MoveBitModel: ObservableObject {
         Task {
             try? await api.snooze_cue(id: id)
             if let l = try? await api.get_loops() { loops = l }
-            if let q = try? await api.get_pending_cues() { pendingCues = q }
+            _ = await refreshPendingCues(api)
         }
     }
 
@@ -423,7 +496,7 @@ final class MoveBitModel: ObservableObject {
         guard let api = api() else { return }
         Task {
             try? await api.abandon_cue(id: id)
-            if let q = try? await api.get_pending_cues() { pendingCues = q }
+            _ = await refreshPendingCues(api)
         }
     }
 
@@ -433,7 +506,7 @@ final class MoveBitModel: ObservableObject {
         guard let api = api() else { return }
         Task {
             try? await api.dismiss_cue(id: id)
-            if let q = try? await api.get_pending_cues() { pendingCues = q }
+            _ = await refreshPendingCues(api)
         }
     }
 
@@ -447,16 +520,19 @@ final class MoveBitModel: ObservableObject {
     /// emits nothing; leaving quiet delivers one bounded summary cue.
     func setQuiet(_ enabled: Bool) {
         guard let api = api() else { return }
+        invalidateCuePresentation()
         quiet = enabled
+        onConfigChanged?()
         Task {
             try? await api.set_quiet(enabled: enabled)
-            if let q = try? await api.get_pending_cues() { pendingCues = q }
+            _ = await refreshPendingCues(api)
             onConfigChanged?()
         }
     }
 
     func togglePause() {
         guard let api = api() else { return }
+        invalidateCuePresentation()
         Task {
             if paused.paused {
                 try? await api.resume()

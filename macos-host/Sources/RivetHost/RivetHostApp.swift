@@ -151,6 +151,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onConfigChanged = { [weak self] in self?.handleConfigChanged() }
         model.onCue = { [weak self] cue in self?.handleHealthCue(cue) }
         model.onPendingCuesChanged = { [weak self] in self?.syncCuePresentation() }
+        model.onConfirmedCompletion = { [weak self] in
+            guard let self, !self.systemInactive, let model = self.model,
+                  !model.quiet, !model.isPaused, model.pendingCues.isEmpty else { return }
+            self.companion?.showAck()
+        }
         // Restart-install handoff: the backend staged the update and spawned
         // the apply helper; quitting lets it swap the bundle and relaunch.
         // The handoff quit must not hit the exit-confirmation dialog.
@@ -197,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func syncSystemState() {
         if systemInactive {
+            model?.invalidateCuePresentation()
             companion?.hide()
             microController?.tuckAway()
         }
@@ -250,7 +256,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         companion?.onDoneAll = { [weak self] in
             guard let self, let model = self.model else { return }
             model.acknowledgeAllPending()
-            self.companion?.showAck()
         }
         companion?.onLater = { [weak self] in
             guard let self, let model = self.model else { return }
@@ -262,15 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         companion?.onConfirmPartial = { [weak self] symbols in
             guard let self, let model = self.model else { return }
-            for cue in model.pendingCues {
-                let selected = cue.kinds
-                    .map { $0.rawValue }
-                    .filter { symbols.contains($0) }
-                if !selected.isEmpty {
-                    model.acknowledgeCueKinds(cue.id, kinds: selected)
-                }
-            }
-            self.companion?.showAck()
+            model.acknowledgeSelectedPending(symbols)
         }
         companion?.onMenuButton = { [weak self] rect, surface in
             self?.popupCompanionMenu(at: rect, avoiding: surface)
@@ -347,30 +344,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .action(label: L10n.t("tray.open"), identifier: "tray-open",
                     handler: { [weak self] in self?.showMainWindow() }),
         ]
-        if !model.pendingCues.isEmpty {
+        if !model.pendingCues.isEmpty && !model.quiet && !model.isPaused && !systemInactive {
+            let revision = model.cueMenuRevision
+            // Rivet's status menu dispatches through its CURRENT identifier
+            // table. A superseded menu item must not resolve to a new cue.
+            // The captured guard also protects our own companion popup.
+            func response(_ label: String, _ identifier: String,
+                          _ action: @escaping (MoveBitModel) -> Void) -> RivetMenuItem {
+                .action(label: L10n.t(label), identifier: "\(identifier)-\(revision)",
+                        handler: { [weak self, weak model] in
+                            guard let self, let model, !self.systemInactive,
+                                  model.cueMenuRevision == revision,
+                                  !model.quiet, !model.isPaused else { return }
+                            action(model)
+                        })
+            }
             items.append(.separator)
-            items.append(.action(label: L10n.t("tray.cueDone"),
-                                 identifier: "tray-cue-done",
-                                 handler: { [weak self] in
-                                     self?.model?.acknowledgeAllPending()
-                                     self?.companion?.showAck()
-                                 }))
-            items.append(.action(label: L10n.t("tray.confirmIndividually"),
-                                 identifier: "tray-cue-partial",
-                                 handler: { [weak self] in
-                                     self?.companion?.revealPartial()
-                                 }))
-            items.append(.action(label: L10n.t("tray.cueLater"),
-                                 identifier: "tray-cue-later",
-                                 handler: { [weak self] in
-                                     self?.model?.snoozeAllPending()
-                                     self?.companion?.react(.later)
-                                 }))
-            items.append(.action(label: L10n.t("tray.cueHide"),
-                                 identifier: "tray-cue-hide",
-                                 handler: { [weak self] in
-                                     self?.model?.dismissAllPending()
-                                 }))
+            items.append(response("tray.cueDone", "tray-cue-done") { $0.acknowledgeAllPending() })
+            items.append(response("tray.confirmIndividually", "tray-cue-partial") { [weak self] _ in
+                self?.companion?.revealPartial()
+            })
+            items.append(response("tray.cueLater", "tray-cue-later") { [weak self] model in
+                model.snoozeAllPending()
+                self?.companion?.react(.later)
+            })
+            items.append(response("tray.cueHide", "tray-cue-hide") { $0.dismissAllPending() })
         }
         // Manual breaks are a standing tray entry (2026-11-26 contract
         // 微休息: user-initiated; the prototype's tray() keeps them always
@@ -643,6 +641,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let model, !systemInactive else { return }
 
         if cue.delivery == .character {
+            // Even a replacement with identical visible kinds owns the
+            // surface now. Equality of invitation text is not cue identity.
+            companion?.cancelTransientMood()
             // Character cues (water, move, eye rest, including merged kinds)
             // honor the user-selected one-shot sound setting. The invitation
             // attaches to the pet and waits there (2026-11-15: no visit, no

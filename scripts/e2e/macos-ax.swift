@@ -23,6 +23,37 @@ let out=URL(fileURLWithPath:arg("--output"),isDirectory:true)
 let app=AXUIElementCreateApplication(pid)
 func liveWindows()->[AXUIElement]{attr(app,kAXWindowsAttribute) as? [AXUIElement] ?? []}
 
+// AX coordinates and CGDisplayBounds both use the primary display's
+// top-left coordinate origin. Hosted acceptance uses a single display.
+func axFrame(_ element: AXUIElement) -> CGRect? {
+    guard let p = attr(element, kAXPositionAttribute),
+          let s = attr(element, kAXSizeAttribute),
+          CFGetTypeID(p) == AXValueGetTypeID(),
+          CFGetTypeID(s) == AXValueGetTypeID() else { return nil }
+    var point = CGPoint.zero
+    var size = CGSize.zero
+    guard AXValueGetValue(p as! AXValue, .cgPoint, &point),
+          AXValueGetValue(s as! AXValue, .cgSize, &size),
+          size.width > 0, size.height > 0 else { return nil }
+    return CGRect(origin: point, size: size)
+}
+
+func requireVisibleInvitation(_ companion: AXUIElement) throws {
+    let bounds = CGDisplayBounds(CGMainDisplayID()).insetBy(dx: -1, dy: -1)
+    let deadline = Date().addingTimeInterval(5)
+    repeat {
+        if let frame = axFrame(companion), bounds.contains(frame),
+           let done = find(companion, "Done", "AXButton").first,
+           let doneFrame = axFrame(done), bounds.contains(doneFrame),
+           let pat = find(companion, "Pat Mubi").first,
+           let patFrame = axFrame(pat), bounds.contains(patFrame) {
+            return
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+    } while Date() < deadline
+    throw E.failure("companion invitation or controls extend beyond display: \(String(describing: axFrame(companion))) vs \(bounds)")
+}
+
 // 2026-11-15 acceptance contract: the packaged app reaches the native AX
 // tree with the redesigned surfaces AND the reminder lifecycle closes over
 // them — segments respond to presses, the invitation waits attached to the
@@ -61,6 +92,7 @@ do{
   try require(liveWindows().contains{contains($0,"Pat Mubi")},"pet surface exposes the pat a11y contract")
   eprint("step: invitation")
   let companion=try wait{liveWindows().first{w in contains(w,"Pat Mubi") && contains(w,"Done")} ?? nil}
+  try requireVisibleInvitation(companion)
   // Capture the native desktop while the isolated acceptance invitation is visible.
   // Screenshot evidence is diagnostic, not a pixel-perfect assertion.
   let capture = Process()
@@ -77,6 +109,7 @@ do{
   _ = try wait { liveWindows().first { contains($0,"Hehe. You found me!") } }
   try require(liveWindows().contains { contains($0,"Mubi menu") },
               "companion menu remains reachable while the caption is shown")
+  try requireVisibleInvitation(companion)
   let reactionCapture = Process()
   reactionCapture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
   reactionCapture.arguments = ["-x", out.appendingPathComponent("companion-reaction.png").path]
@@ -99,7 +132,7 @@ do{
   try require(resolved,"invitation Done resolves the invitation")
   eprint("step: all assertions passed")
   try JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility.json"))
-  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","native MoveBit window title without duplicate Today or Settings content title","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
+  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","native MoveBit window title without duplicate Today or Settings content title","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","invitation panel and Done/pat controls fit within the primary display before and after petting","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
   guard NSRunningApplication(processIdentifier:pid)?.terminate()==true else{throw E.failure("termination rejected")}
 }catch{
   try? JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility-failure.json"))

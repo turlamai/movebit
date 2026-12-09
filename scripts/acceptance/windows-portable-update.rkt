@@ -56,9 +56,18 @@
     #:exists 'replace))
 
 (define (wait-marker path)
+  ;; WriteAllText creates the destination before it writes/closes the
+  ;; content. Seeing the file (or a sharing violation) is not evidence
+  ;; that the executable finished writing its startup marker.
   (let loop ([remaining 100])
-    (cond [(file-exists? path) (file->string path)]
-          [(zero? remaining) (error 'windows-portable-update "restored/updated executable did not run")]
+    (define marker
+      (with-handlers ([exn:fail:filesystem? (lambda (_) #f)])
+        (and (file-exists? path) (file->string path))))
+    (cond [(member marker '("old" "new")) marker]
+          [(zero? remaining)
+           (error 'windows-portable-update
+                  "restored/updated executable did not write a complete startup marker: ~e"
+                  marker)]
           [else (sleep 0.1) (loop (sub1 remaining))])))
 
 (define (scenario kind)

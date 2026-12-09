@@ -271,14 +271,6 @@ struct MubiCompanion {
   HWND hwnd = nullptr;
   Microsoft::UI::Dispatching::DispatcherQueueTimer anim_timer{nullptr};
   Microsoft::UI::Dispatching::DispatcherQueueTimer label_timer{nullptr};
-  Microsoft::UI::Dispatching::DispatcherQueueTimer visit_timer{nullptr};
-  // One finite health reminder visit; no background screen roaming.
-  enum class VisitPhase { None, Approaching, Holding, Returning };
-  VisitPhase visit_phase = VisitPhase::None;
-  POINT visit_home{};
-  POINT visit_target{};
-  POINT visit_position{};
-  int visit_step = 0;
   double anim_progress = 0.0;
   std::int64_t anim_total_ticks = 0;
   MubiState anim_state = MubiState::Idle;
@@ -290,7 +282,11 @@ struct MubiCompanion {
   }
 
   void ApplyConfig(std::int64_t freeX, std::int64_t freeY) {
-    StopVisit();
+    // Identical backend snapshots must not allocate a new layered bitmap
+    // or interrupt an active gesture. Explicit ResetHome still re-renders.
+    if (free_x == freeX && free_y == freeY &&
+        body_height == body_height_for("M") &&
+        motion == "subtle" && dock == "bottom-right") return;
     // One shipped presentation (issue #140): M size, subtle motion, default
     // corner unless a drag-placed position is stored.
     body_height = body_height_for("M");
@@ -309,8 +305,7 @@ struct MubiCompanion {
   // this exists so a misplaced pet is never stuck. Relocation is not a
   // Hide, Later or Done action and must not erase any pending notice.
   void ResetHome() {
-    // Cancel an in-flight cue visit; Render below re-homes at the corner.
-    StopVisit();
+    // Render below re-homes at the corner.
     free_x = -1;
     free_y = -1;
     if (on_placement_changed) on_placement_changed(-1, -1);
@@ -327,7 +322,10 @@ struct MubiCompanion {
     if (acceptance_mode()) return;
     mubi_trace("show:enter");
     try {
-      StopVisit();
+      // Render is intentionally suppressed during a captured press. Do
+      // not replace its semantic state while leaving stale hit rectangles
+      // on screen: a release on the old card could answer a new cue.
+      CancelCapturedPress();
       StopPlay();
       if (pat_timer) pat_timer.Stop();
       pat_expression = 0;
@@ -337,9 +335,13 @@ struct MubiCompanion {
       anim_state = state;
       current_message = message;
       StartGesture(state);
-      Render(state, message);
+      if (!Render(state, message)) {
+        // Never leave the previous card visible with a replacement cue's
+        // semantic state/hit actions after a failed compositor update.
+        Dismiss();
+        return;
+      }
       mubi_trace("show:render-ok");
-      StartVisit(state);
       StartLabelTimer(message, state);
       // The pettable/draggable proximity flip runs whenever Mubi is on
       // screen, not only during an open cue: dragging home is always
@@ -370,16 +372,18 @@ struct MubiCompanion {
   void ShowAck() {
     if (quiet) return;
     Show(MubiState::Ack, L"");
-    // The glint plays, then Mubi walks home (the invitation is settled).
+    // The glint plays in place, then the waiting expression returns.
     ScheduleLabelReturn(std::chrono::milliseconds(700));
   }
 
   void Dismiss() {
+    // Invalidate capture before ReleaseCapture/DestroyWindow: Win32 can
+    // synchronously send WM_CAPTURECHANGED, which otherwise saves an
+    // interrupted drag and restarts the idle timer during teardown.
+    CancelCapturedPress();
     pointer_hot = false;
-    dragging = false;
     display_reflow_pending_ = false;
     mubi_trace("dismiss:enter");
-    StopVisit();
     StopProximity();
     StopPlay();
     if (pat_timer) pat_timer.Stop();
@@ -441,6 +445,16 @@ struct MubiCompanion {
   POINT press_local{};
   RECT rendered_pet_rect{};
 
+  // Clear state before releasing capture (the notification is synchronous).
+  // A presentation replacement or teardown is not a committed drag.
+  void CancelCapturedPress() {
+    if (!press_active && !dragging) return;
+    press_active = false;
+    press_pet = false;
+    dragging = false;
+    if (hwnd != nullptr && ::GetCapture() == hwnd) ::ReleaseCapture();
+  }
+
   static constexpr UINT kDisplayReflow = WM_APP + 43;
   bool display_reflow_pending_ = false;
 
@@ -468,7 +482,6 @@ struct MubiCompanion {
     if (msg == kDisplayReflow) {
       self->display_reflow_pending_ = false;
       if (!self->press_active && !self->menu_tracking) {
-        self->StopVisit();
         self->Render(self->anim_state, self->current_message);
       }
       return 0;
@@ -497,7 +510,6 @@ struct MubiCompanion {
       LONG threshold = std::max<LONG>(4, ::MulDiv(8, ::GetDpiForWindow(h), 96));
       if (!self->dragging && (std::abs(dx) >= threshold || std::abs(dy) >= threshold)) {
         self->dragging = true;
-        self->StopVisit();
       }
       if (self->dragging) {
         ::SetWindowPos(h, nullptr, self->press_origin.x + dx,
@@ -919,8 +931,8 @@ struct MubiCompanion {
 
   // Paints the current pose into a 32bpp ARGB DIB and presents it through
   // UpdateLayeredWindow (which also moves the window into place).
-  void Render(MubiState state, std::wstring const& message) {
-    if (hwnd == nullptr || press_active) return;
+  bool Render(MubiState state, std::wstring const& message) {
+    if (hwnd == nullptr || press_active) return false;
     using namespace mubi_detail;
 
     double const s = body_height / 108.0;
@@ -932,9 +944,9 @@ struct MubiCompanion {
     // size back), so the layout surface is copied.
     SIZE size = lay.surface;
 
-    if (size.cx <= 0 || size.cy <= 0) return;
+    if (size.cx <= 0 || size.cy <= 0) return false;
     HDC screen = ::GetDC(nullptr);
-    if (!screen) return;
+    if (!screen) return false;
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = size.cx;
@@ -949,14 +961,14 @@ struct MubiCompanion {
       if (dib) ::DeleteObject(dib);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:dib-failed");
-      return;
+      return false;
     }
     HDC mem = ::CreateCompatibleDC(screen);
     if (!mem) {
       ::DeleteObject(dib);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:dc-failed");
-      return;
+      return false;
     }
     HGDIOBJ old = ::SelectObject(mem, dib);
     if (!old || old == HGDI_ERROR) {
@@ -964,7 +976,7 @@ struct MubiCompanion {
       ::DeleteObject(dib);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:select-failed");
-      return;
+      return false;
     }
 
     {
@@ -1095,6 +1107,9 @@ struct MubiCompanion {
         graphics.FillEllipse(
             &eye_brush, static_cast<float>(cx - 3),
             static_cast<float>(cy - 3.6), 6.0f, 7.2f);
+        Gdiplus::SolidBrush catchlight(argb(217, "#FFFFFF"));
+        graphics.FillEllipse(&catchlight, static_cast<float>(cx - 1.9),
+                             static_cast<float>(cy - 2.5), 1.7f, 1.7f);
       };
       auto closed_arc = [&](char const* d) {
         Gdiplus::GraphicsPath arc;
@@ -1104,9 +1119,9 @@ struct MubiCompanion {
         pen.SetEndCap(Gdiplus::LineCapRound);
         graphics.DrawPath(&pen, &arc);
       };
-      bool const resting = state == MubiState::Eyes || state == MubiState::Focus;
-      bool const smiling = state == MubiState::Ack || state == MubiState::Water ||
-                           state == MubiState::Stand;
+      bool const resting = state == MubiState::Eyes || state == MubiState::Focus ||
+                           state == MubiState::Water;
+      bool const smiling = state == MubiState::Ack || state == MubiState::Stand;
       if (pat_expression == 1) {
         closed_arc("M 42 66 C 45 60, 49 60, 52 66");
         closed_arc("M 69 66 C 72 60, 76 60, 79 66");
@@ -1132,18 +1147,14 @@ struct MubiCompanion {
       } else if (smiling) {
         closed_arc("M 42 66 C 45 60, 49 60, 52 66");
         closed_arc("M 69 66 C 72 60, 76 60, 79 66");
-        if (state == MubiState::Water) {
-          closed_arc("M 57 77 C 59 80, 61 80, 63 77");
-        } else {
-          closed_arc("M 55 76 C 58 82, 62 82, 65 76");
-        }
+        closed_arc("M 55 76 C 58 82, 62 82, 65 76");
       } else {
         eye(46.5, 65);
         eye(73.5, 65);
         closed_arc("M 57.5 77 C 59 78.4, 61 78.4, 62.5 77");
       }
       // Gentle cheek color; no pleading tears for ordinary companionship.
-      Gdiplus::SolidBrush blush(argb((smiling || pat_expression == 1 || pat_expression == 2) ? 100 : 48, "#E8A99D"));
+      Gdiplus::SolidBrush blush(argb((smiling || state == MubiState::Water || pat_expression == 1 || pat_expression == 2) ? 153 : 71, "#E8A99D"));
       graphics.FillEllipse(&blush, 29.0f, 73.5f, 14.0f, 7.0f);
       graphics.FillEllipse(&blush, 78.0f, 73.5f, 14.0f, 7.0f);
 
@@ -1538,7 +1549,7 @@ struct MubiCompanion {
       ::DeleteDC(mem);
       ::ReleaseDC(nullptr, screen);
       mubi_trace("render:alpha-allocation-failed");
-      return;
+      return false;
     }
     {
       BYTE const* src_bits = static_cast<BYTE*>(bits);
@@ -1551,13 +1562,14 @@ struct MubiCompanion {
     // Content + dock positioning in one atomic UpdateLayeredWindow. While a
     // user drag is in flight the position is pinned: a NULL pptDst keeps the
     // dragged coordinates and animation repaints cannot re-home the window.
-    POINT dst = visit_phase == VisitPhase::None
-                    ? dock_position(size) : visit_position;
+    // The invitation stays attached to the placed companion (2026-11-15).
+    POINT dst = dock_position(size);
     POINT src{0, 0};
     BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
     POINT* const ppt_dst = dragging ? nullptr : &dst;
-    if (!::UpdateLayeredWindow(hwnd, screen, ppt_dst, &size, mem, &src, 0,
-                               &blend, ULW_ALPHA)) {
+    bool const applied = ::UpdateLayeredWindow(hwnd, screen, ppt_dst, &size, mem, &src, 0,
+                                              &blend, ULW_ALPHA) != FALSE;
+    if (!applied) {
       mubi_trace("render:ulw-failed");
     } else {
       alpha_cache.swap(next_alpha);
@@ -1570,6 +1582,7 @@ struct MubiCompanion {
     ::DeleteObject(dib);
     ::DeleteDC(mem);
     ::ReleaseDC(nullptr, screen);
+    return applied;
   }
 
   static bool IsCjkText(std::wstring const& text) {
@@ -1602,81 +1615,6 @@ struct MubiCompanion {
   static bool IsDueState(MubiState state) {
     return state == MubiState::Water || state == MubiState::Stand ||
            state == MubiState::Eyes;
-  }
-
-  void StopVisit() {
-    if (visit_timer) visit_timer.Stop();
-    visit_phase = VisitPhase::None;
-    visit_step = 0;
-  }
-
-  void StartVisit(MubiState state) {
-    // Focus, Still and short "Later" replies do not travel.
-    if (!IsDueState(state) || motion == "still" || quiet) return;
-    // Respect the native Windows accessibility preference for less animation.
-    BOOL client_animation_enabled = TRUE;
-    if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
-                                &client_animation_enabled, 0) &&
-        !client_animation_enabled) return;
-    SIZE const size = ComputeLayout().surface;
-    visit_home = dock_position(size);
-    HMONITOR const monitor = ::MonitorFromPoint(visit_home, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO info{sizeof(MONITORINFO)};
-    if (!::GetMonitorInfoW(monitor, &info)) return;
-    RECT const wa = info.rcWork;
-    // RECT and SIZE use LONG; keep std::clamp operands the same type on
-    // MSVC (mixing LONG with int fails template argument deduction).
-    LONG const margin = 16;
-    LONG const max_x = std::max(wa.left + margin,
-                                wa.right - size.cx - margin);
-    LONG const max_y = std::max(wa.top + margin,
-                                wa.bottom - size.cy - margin);
-    visit_target.x = std::clamp(wa.left + (wa.right - wa.left - size.cx) / 2,
-                                wa.left + margin, max_x);
-    visit_target.y = std::clamp(wa.top + (wa.bottom - wa.top - size.cy) / 2,
-                                wa.top + margin, max_y);
-    visit_position = visit_home;
-    visit_step = 0;
-    visit_phase = VisitPhase::Approaching;
-    if (!visit_timer) {
-      visit_timer = make_timer(std::chrono::milliseconds(40), true, [this] {
-        if (hwnd == nullptr || quiet) { StopVisit(); return; }
-        if (visit_phase != VisitPhase::Approaching &&
-            visit_phase != VisitPhase::Returning) {
-          if (visit_timer) visit_timer.Stop();
-          return;
-        }
-        bool const returning = visit_phase == VisitPhase::Returning;
-        int const steps = returning ? 12 : 18;
-        double const t = std::min(1.0,
-                                  static_cast<double>(++visit_step) / steps);
-        double const eased = t * t * (3.0 - 2.0 * t);
-        POINT const from = returning ? visit_target : visit_home;
-        POINT const to = returning ? visit_home : visit_target;
-        visit_position = POINT{
-            static_cast<LONG>(std::lround(from.x + (to.x - from.x) * eased)),
-            static_cast<LONG>(std::lround(from.y + (to.y - from.y) * eased))};
-        Render(anim_state, current_message);
-        if (t >= 1.0) {
-          visit_timer.Stop();
-          if (returning) {
-            visit_phase = VisitPhase::None;
-            ShowIdle();
-          } else {
-            visit_phase = VisitPhase::Holding;
-          }
-        }
-      });
-    }
-    visit_timer.Start();
-  }
-
-  void BeginReturn() {
-    if (visit_phase == VisitPhase::None) { ShowIdle(); return; }
-    if (visit_phase == VisitPhase::Returning) return;
-    visit_phase = VisitPhase::Returning;
-    visit_step = 0;
-    if (visit_timer) visit_timer.Start();
   }
 
   // One expressive gesture per due moment (#56 §4); "still" stays static.
@@ -1726,11 +1664,9 @@ struct MubiCompanion {
     if (label_timer) label_timer.Stop();
     if (!label_timer) {
       label_timer = make_timer(delay, false, [this] {
-        if (IsDueState(anim_state)) return;
-        if (visit_phase != VisitPhase::None)
-          BeginReturn();
-        else
-          ShowIdle();
+        // A queued callback may outlive Stop() during a hide/lock.
+        if (hwnd == nullptr || IsDueState(anim_state)) return;
+        ShowIdle();
       });
     }
     label_timer.Interval(delay);
@@ -1952,7 +1888,9 @@ struct MubiCompanion {
 
   void SchedulePlay(bool attending) {
     if (play_timer) play_timer.Stop();
-    if (hwnd == nullptr || motion == "still" || quiet || attending || pat_expression || anim_state != MubiState::Idle) return;
+    if (hwnd == nullptr || motion == "still" || quiet || attending ||
+        pat_expression || press_active || dragging || menu_tracking ||
+        anim_state != MubiState::Idle) return;
     BOOL client_animation_enabled = TRUE;
     if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0,
                                 &client_animation_enabled, 0) &&
@@ -1970,11 +1908,14 @@ struct MubiCompanion {
           return;
         }
         if (this->attending || anim_state != MubiState::Idle || pat_expression || dragging || press_active || menu_tracking) {
-          SchedulePlay(this->attending);
+          StopPlay();
           return;
         }
         BOOL allowed = TRUE;
-        if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) return;
+        if (::SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &allowed, 0) && !allowed) {
+          StopPlay();
+          return;
+        }
         int const choice = std::uniform_int_distribution<int>(0, 11)(pat_random_);
         auto const now = ::GetTickCount64();
         bool const yawn = ambient_since_ && now - ambient_since_ >= 480000 &&

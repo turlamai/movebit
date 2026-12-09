@@ -405,8 +405,13 @@ struct MubiCharacterView: View {
             switch expression {
             case .eyes, .focus, .sleep, .later:
                 restingEyes
-            case .happy, .done, .hello, .move, .landed, .water:
+            case .happy, .done, .move, .landed:
                 smilingEyes
+            case .hello:
+                openEye(at: MubiArt.eyeLeft, rx: 3.5, ry: 4.5)
+                openEye(at: MubiArt.eyeRight, rx: 3.5, ry: 4.5)
+            case .water:
+                restingEyes
             case .wink:
                 MubiShape(d: MubiArt.eyeClosedLeft)
                     .stroke(MubiArt.ink, style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
@@ -434,7 +439,7 @@ struct MubiCharacterView: View {
                 Ellipse().fill(MubiArt.ink)
                     .frame(width: 6 * scale, height: 8 * scale)
                     .offset(y: 8 * scale)
-            } else if expression.isSmiling {
+            } else if expression.isSmiling && expression != .water {
                 MubiShape(d: MubiArt.mouthSmile)
                     .stroke(MubiArt.ink,
                             style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
@@ -450,6 +455,11 @@ struct MubiCharacterView: View {
     private func openEye(at center: CGPoint, rx: CGFloat = 3, ry: CGFloat = 4) -> some View {
         Ellipse().fill(MubiArt.ink)
             .frame(width: rx * 2 * scale, height: ry * 2 * scale)
+            .overlay(alignment: .topLeading) {
+                Circle().fill(Color.white.opacity(0.85))
+                    .frame(width: 1.7 * scale, height: 1.7 * scale)
+                    .padding(1.1 * scale)
+            }
             .offset(x: (center.x - 60) * scale, y: (center.y - 70) * scale)
     }
 
@@ -842,6 +852,7 @@ final class CompanionController: NSObject {
     private var panel: CompanionPanel?
     private var presentation = CompanionPresentation()
     private var host: CompanionHostingView?
+    private var layoutRefreshQueued = false
     private var moodResetTask: Task<Void, Never>?
     private var ambientTask: Task<Void, Never>?
     private var ambientSince: ContinuousClock.Instant?
@@ -926,6 +937,7 @@ final class CompanionController: NSObject {
     // MARK: presentation
 
     func applyConfig(freeX: Int64, freeY: Int64) {
+        guard self.freeX != freeX || self.freeY != freeY else { return }
         self.freeX = freeX
         self.freeY = freeY
         if let panel, panel.isVisible { relayout() }
@@ -949,17 +961,21 @@ final class CompanionController: NSObject {
         let becameSuspended = suspended && !self.suspended
         let newCue = nextInvitation != nil && nextInvitation != presentation.invitation
         self.suspended = suspended
-        presentation.invitation = nextInvitation
-        if becameSuspended || newCue { cancelPatMood() }
+        let invitationChanged = presentation.invitation != nextInvitation
+        if invitationChanged {
+            presentation.invitation = nextInvitation
+        }
+        if becameSuspended || newCue { cancelTransientMood() }
         settleBaseExpression()
         ensurePresented()
+        if invitationChanged { refreshVisibleLayout() }
     }
 
     func setSuspended(_ enabled: Bool) {
         let becameSuspended = enabled && !suspended
         suspended = enabled
         if enabled { presentation.invitation = nil }
-        if becameSuspended { cancelPatMood() }
+        if becameSuspended { cancelTransientMood() }
         settleBaseExpression()
         ensurePresented()
     }
@@ -1028,22 +1044,45 @@ final class CompanionController: NSObject {
         react(.done)
     }
 
-    /// An incoming invitation or system suspension outranks an old pat.
-    /// Do not cancel a drag or a deliberate health acknowledgment.
-    private func cancelPatMood() {
+    /// A replacement invitation or suspension outranks any transient
+    /// companionship or response mood, including an already confirmed Done.
+    /// Do not interrupt the drag/landing lifecycle here.
+    func cancelTransientMood() {
         switch presentation.expression {
-        case .happy, .wink, .peek:
+        case .happy, .wink, .peek, .hello, .done, .later:
             moodResetTask?.cancel()
             moodResetTask = nil
             presentation.chat = false
             presentation.expression = baseExpression
+            refreshVisibleLayout()
         default:
             break
         }
     }
 
     func hide() {
-        cancelPatMood()
+        // Hiding during a captured press (sleep/lock, for example) must
+        // release the temporary global monitor. Never save an interrupted
+        // drag or leave its held expression/quiet eligibility behind.
+        let wasDragging = dragging
+        if wasDragging, let originalPosition = dragOrigin, let panel {
+            panel.setFrameOrigin(originalPosition)
+            clampIntoWorkArea()
+        }
+        dragging = false
+        dragStart = nil
+        dragOrigin = nil
+        removeGlobalDragMonitors()
+        placementSaveTask?.cancel()
+        placementSaveTask = nil
+        if wasDragging {
+            moodResetTask?.cancel()
+            moodResetTask = nil
+            presentation.dragTilt = 0
+            presentation.chat = false
+            presentation.expression = baseExpression
+        }
+        cancelTransientMood()
         stopAmbient()
         proximityTask?.cancel()
         proximityTask = nil
@@ -1064,8 +1103,9 @@ final class CompanionController: NSObject {
             // Keep the recent-interaction mood visible for its display interval.
             return
         }
-        presentation.chat = false
-        presentation.expression = baseExpression
+        if presentation.chat { presentation.chat = false }
+        let next = baseExpression
+        if presentation.expression != next { presentation.expression = next }
     }
 
     private var baseExpression: MubiExpression {
@@ -1081,9 +1121,14 @@ final class CompanionController: NSObject {
     // MARK: surface management
 
     private func refreshVisibleLayout() {
-        // SwiftUI must process the published state before measuring the hosting view.
+        // Coalesce publications and AppKit resize notifications. SwiftUI can
+        // resize its hosting window after the synchronous fitting-size pass.
+        guard !layoutRefreshQueued else { return }
+        layoutRefreshQueued = true
         Task { @MainActor [weak self] in
-            guard let self, self.panel?.isVisible == true else { return }
+            guard let self else { return }
+            self.layoutRefreshQueued = false
+            guard self.panel?.isVisible == true else { return }
             self.relayout()
         }
     }
@@ -1143,12 +1188,14 @@ final class CompanionController: NSObject {
         ambientSince = nil
         lastStretchAt = nil
         lastYawnAt = nil
-        presentation.idleYawn = false
-        presentation.idleStretch = 0
-        presentation.idleBlink = false
-        presentation.finAngle = 0
-        presentation.soloFin = false
-        presentation.idleTilt = 0
+        // @Published emits even when a value is unchanged. Do not invalidate
+        // every observing SwiftUI view on repeated suspended/hidden snapshots.
+        if presentation.idleYawn { presentation.idleYawn = false }
+        if presentation.idleStretch != 0 { presentation.idleStretch = 0 }
+        if presentation.idleBlink { presentation.idleBlink = false }
+        if presentation.finAngle != 0 { presentation.finAngle = 0 }
+        if presentation.soloFin { presentation.soloFin = false }
+        if presentation.idleTilt != 0 { presentation.idleTilt = 0 }
     }
 
     private func startAmbientIfEligible() {
@@ -1269,14 +1316,19 @@ final class CompanionController: NSObject {
         let size = contentView.fittingSize
         guard size.width.isFinite, size.height.isFinite,
               size.width > 0, size.height > 0 else { return }
-        panel.setContentSize(size)
+        if panel.contentRect(forFrameRect: panel.frame).size != size {
+            panel.setContentSize(size)
+        }
+        // Dock against the actual frame after setContentSize, rather than
+        // a potentially stale SwiftUI fitting size.
+        let frameSize = panel.frame.size
         let safe = screen.visibleFrame
         // Reduce the margin on a small work area; never compute a
         // negative travel range or place an oversized panel off the top/left.
-        let clearanceX = min(16, max(0, (safe.width - size.width) / 2))
-        let clearanceY = min(16, max(0, (safe.height - size.height) / 2))
-        let travelW = max(0, safe.width - size.width - 2 * clearanceX)
-        let travelH = max(0, safe.height - size.height - 2 * clearanceY)
+        let clearanceX = min(16, max(0, (safe.width - frameSize.width) / 2))
+        let clearanceY = min(16, max(0, (safe.height - frameSize.height) / 2))
+        let travelW = max(0, safe.width - frameSize.width - 2 * clearanceX)
+        let travelH = max(0, safe.height - frameSize.height - 2 * clearanceY)
         let x: CGFloat
         let y: CGFloat
         if freeX >= 0 && freeY >= 0 {
@@ -1288,13 +1340,17 @@ final class CompanionController: NSObject {
             // Windows/Linux; AppKit's origin is bottom-left.
             x = safe.minX + clearanceX + travelW * CGFloat(min(freeX, 1000)) / 1000
             y = safe.minY + clearanceY + travelH * (1 - CGFloat(min(freeY, 1000)) / 1000)
-            panel.setFrameOrigin(NSPoint(x: x, y: y))
+            if panel.frame.origin != NSPoint(x: x, y: y) {
+                panel.setFrameOrigin(NSPoint(x: x, y: y))
+            }
             return
         }
         // Default corner: bottom-right.
         x = safe.minX + clearanceX + travelW
         y = safe.minY + clearanceY
-        panel.setFrameOrigin(NSPoint(x: x, y: y))
+        if panel.frame.origin != NSPoint(x: x, y: y) {
+            panel.setFrameOrigin(NSPoint(x: x, y: y))
+        }
     }
 
     private func clampIntoWorkArea() {
@@ -1325,9 +1381,13 @@ final class CompanionController: NSObject {
                     self.proximityTask = nil
                     return
                 }
-                let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
-                if panel.ignoresMouseEvents != !hittable {
-                    panel.ignoresMouseEvents = !hittable
+                // Keep the captured press interactive until release, even
+                // when the pointer leaves the panel before the drag threshold.
+                if self.dragStart == nil && !self.dragging {
+                    let hittable = !self.menuTracking && NSPointInRect(NSEvent.mouseLocation, panel.frame)
+                    if panel.ignoresMouseEvents != !hittable {
+                        panel.ignoresMouseEvents = !hittable
+                    }
                 }
                 do { try await Task.sleep(nanoseconds: 100_000_000) }
                 catch { return }
@@ -1466,9 +1526,14 @@ final class CompanionController: NSObject {
                 panel.setFrameOrigin(originalPosition)
                 clampIntoWorkArea()
             }
+            // Cancel any earlier pat/landing reset before deriving the
+            // quiet or invitation expression for the cancelled drag.
+            moodResetTask?.cancel()
+            moodResetTask = nil
             presentation.chat = false
             settleBaseExpression()
             if panel != nil { refreshVisibleLayout() }
+            startAmbientIfEligible()
         }
     }
 
@@ -1483,9 +1548,11 @@ final class CompanionController: NSObject {
         case .up: frame.origin.y += 8
         case .down: frame.origin.y -= 8
         }
+        stopAmbient()
         panel.setFrameOrigin(frame.origin)
         clampIntoWorkArea()
         savePlacement()
+        startAmbientIfEligible()
     }
 
     /// Convert the placed origin back into per-mille of the usable travel
@@ -1528,6 +1595,14 @@ enum MoveCommandDirection {
 }
 
 extension CompanionController: NSWindowDelegate {
+    /// NSHostingView can grow the panel asynchronously after a published
+    /// invitation becomes visible. Re-dock when the actual frame changes,
+    /// without waiting for a pat or another backend tick.
+    func windowDidResize(_ notification: Notification) {
+        guard !dragging, !menuTracking else { return }
+        refreshVisibleLayout()
+    }
+
     /// Debounced persistence while the user drags Mubi. Programmatic moves
     /// (relayout, reset) happen with no mouse buttons held — they must never
     /// be saved as a new home.
