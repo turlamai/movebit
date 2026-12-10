@@ -44,6 +44,8 @@ pwsh -File scripts/e2e/e2e-windows.ps1 -Visual
 
 The Windows visual switch is opt-in and requires a desktop session. Standard headless Windows acceptance does not exercise the companion window. Screenshot capture alone is not a visual assertion.
 
+On an isolated interactive test desktop only, add `-InteractiveSmoke` to exercise a real idle pet click. The probe verifies the process owns the native hit target before sending mouse input, records the pre-click, expanded reaction and restored frame, checks work-area bounds, and saves the reaction/restored screenshots and `interactive-smoke.json`. It restores the cursor in cleanup. This is a narrow idle reaction smoke test; it does not validate the reminder ledger, drag, menu commands, locale/theme/DPI coverage or human visual quality.
+
 ## Release decision
 
 Attach evidence and a pass/fail/not-run result for each applicable scenario. Any observed menu obstruction, truncated localized caption, broken art, or accidental reminder completion blocks visual sign-off. Do not describe unexecuted checks as passed. A human visual review is required for character appeal; syntax validation cannot assess cuteness.
