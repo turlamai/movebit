@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased (0.1.3 candidate)
+## [0.1.3]
 
-Publication date and version are set only after the release checks pass.
+Release candidate — publication remains subject to the exact-commit release gate and manual qualification.
 
 ### Changed
 
