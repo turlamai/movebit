@@ -40,9 +40,9 @@ jobs:
         shell: pwsh
         run: racket scripts/ci-install-windows-deps.rkt
       - run: raco rivet acceptance --json
-      - name: Require visible native Windows companion
+      - name: Require visible native Windows companion and idle pat smoke
         shell: pwsh
-        run: pwsh -File scripts/e2e/e2e-windows.ps1 -Visual
+        run: pwsh -File scripts/e2e/e2e-windows.ps1 -Visual -InteractiveSmoke
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: movebit-acceptance-windows, path: .rivet/acceptance/, if-no-files-found: warn}

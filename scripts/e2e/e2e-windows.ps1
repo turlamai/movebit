@@ -1,5 +1,6 @@
-param([switch]$Visual)
+param([switch]$Visual, [switch]$InteractiveSmoke)
 $ErrorActionPreference = 'Stop'
+if ($InteractiveSmoke -and -not $Visual) { throw '-InteractiveSmoke requires -Visual on an isolated interactive test desktop' }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -62,21 +63,88 @@ public static class MovebitVisualProbe {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string name);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+  [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT point);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extraInfo);
 }
 '@
-    [void](Wait-Until 'visible native Mubi window' {
+    $mubi=Wait-Until 'visible native Mubi window' {
       $h=[MovebitVisualProbe]::FindWindow('MoveBitMubi','Mubi')
       [uint32]$ownerPid=0
       if($h -ne [IntPtr]::Zero){[void][MovebitVisualProbe]::GetWindowThreadProcessId($h,[ref]$ownerPid)}
-      ($ownerPid -eq $process.Id -and [MovebitVisualProbe]::IsWindowVisible($h))
-    })
-    $bounds=[System.Windows.Forms.SystemInformation]::VirtualScreen
-    $bitmap=[System.Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
-    $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
-    try {
-      $graphics.CopyFromScreen($bounds.Location,[System.Drawing.Point]::Empty,$bounds.Size)
-      $bitmap.Save((Join-Path $output 'companion-desktop.png'),[System.Drawing.Imaging.ImageFormat]::Png)
-    } finally {$graphics.Dispose();$bitmap.Dispose()}
+      if ($ownerPid -eq $process.Id -and [MovebitVisualProbe]::IsWindowVisible($h)) { return $h }
+    }
+    function Save-Desktop([string]$Name) {
+      $bounds=[System.Windows.Forms.SystemInformation]::VirtualScreen
+      $bitmap=[System.Drawing.Bitmap]::new($bounds.Width,$bounds.Height)
+      $graphics=[System.Drawing.Graphics]::FromImage($bitmap)
+      try {
+        $graphics.CopyFromScreen($bounds.Location,[System.Drawing.Point]::Empty,$bounds.Size)
+        $bitmap.Save((Join-Path $output $Name),[System.Drawing.Imaging.ImageFormat]::Png)
+      } finally {$graphics.Dispose();$bitmap.Dispose()}
+    }
+    Save-Desktop 'companion-desktop.png'
+    if ($InteractiveSmoke) {
+      # The isolated seeded profile starts with an idle pet. Click its opaque
+      # body through real desktop input, not by posting a synthetic WM message.
+      # This checks the idle pat path, not reminder completion or drag.
+      function Read-PetFrame {
+        [uint32]$owner=0
+        [void][MovebitVisualProbe]::GetWindowThreadProcessId($mubi,[ref]$owner)
+        $rect=[MovebitVisualProbe+RECT]::new()
+        if ($owner -ne $process.Id -or -not [MovebitVisualProbe]::IsWindowVisible($mubi) -or
+            -not [MovebitVisualProbe]::GetWindowRect($mubi,[ref]$rect)) { throw 'Native pet window lost' }
+        $rect
+      }
+      function Assert-PetOnScreen($Rect) {
+        $work=[System.Windows.Forms.Screen]::FromHandle($mubi).WorkingArea
+        if ($Rect.Left -lt $work.Left -or $Rect.Top -lt $work.Top -or
+            $Rect.Right -gt $work.Right -or $Rect.Bottom -gt $work.Bottom) {
+          throw "Pet frame outside monitor work area: $($Rect.Left),$($Rect.Top),$($Rect.Right),$($Rect.Bottom)"
+        }
+      }
+      $before=Read-PetFrame
+      Assert-PetOnScreen $before
+      $width=$before.Right-$before.Left
+      $height=$before.Bottom-$before.Top
+      if ($width -le 0 -or $height -le 0) { throw 'Invalid idle pet frame' }
+      $saved=[MovebitVisualProbe+POINT]::new()
+      if (-not [MovebitVisualProbe]::GetCursorPos([ref]$saved)) { throw 'Cannot read desktop cursor' }
+      $point=[MovebitVisualProbe+POINT]::new()
+      $point.X=[int]($before.Left+$width/2)
+      $point.Y=[int]($before.Top+$height*0.43)
+      try {
+        if (-not [MovebitVisualProbe]::SetCursorPos($point.X,$point.Y)) { throw 'Cannot position desktop cursor' }
+        # Proximity polling makes opaque pet pixels hittable. Never click
+        # another window if the desktop is locked, obscured or noninteractive.
+        [void](Wait-Until 'pet owns cursor hit' {
+          [MovebitVisualProbe]::WindowFromPoint($point) -eq $mubi
+        } 5)
+        if ([MovebitVisualProbe]::WindowFromPoint($point) -ne $mubi) { throw 'Pet no longer owns cursor hit' }
+        [MovebitVisualProbe]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+        try { Start-Sleep -Milliseconds 70 }
+        finally { [MovebitVisualProbe]::mouse_event(4,0,0,0,[UIntPtr]::Zero) }
+        # Idle reaction captions widen the layered surface. Observe the
+        # actual resized native HWND, not a requested animation state.
+        $reaction=Wait-Until 'pat reaction caption frame' {
+          $r=Read-PetFrame
+          if (($r.Right-$r.Left) -gt $width -and ($r.Bottom-$r.Top) -gt $height) { return $r }
+        } 3
+        Assert-PetOnScreen $reaction
+        Save-Desktop 'companion-pat.png'
+        $restored=Wait-Until 'idle frame restored after pat' {
+          $r=Read-PetFrame
+          if (($r.Right-$r.Left) -eq $width -and ($r.Bottom-$r.Top) -eq $height) { return $r }
+        } 10
+        Assert-PetOnScreen $restored
+        Save-Desktop 'companion-pat-restored.png'
+        [ordered]@{platform='windows';scenario='idle-pat';actions=@('launch:isolated-config','desktop:pet-click');assertions=@('native opaque hit target','reaction frame expanded within monitor work area','idle frame restored within monitor work area');before=$before;reaction=$reaction;restored=$restored} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'interactive-smoke.json') -Encoding utf8
+      } finally { [void][MovebitVisualProbe]::SetCursorPos($saved.X,$saved.Y) }
+    }
   }
   $pattern=$window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern);([System.Windows.Automation.WindowPattern]$pattern).Close();[void](Wait-Until 'process exit' {$process.Refresh();$process.HasExited} 30)
 } finally { $env:MOVEBIT_DATA_DIR=$oldData;$env:MOVEBIT_BOOTSTRAP_DIR=$oldBootstrap;$env:MOVEBIT_ACCEPTANCE=$oldAcceptance;$env:MOVEBIT_VISUAL_ACCEPTANCE=$oldVisual;if($process -and -not $process.HasExited){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue};if($process){$process.Dispose()} }
