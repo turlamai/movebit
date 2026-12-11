@@ -258,6 +258,14 @@ jobs:
           Get-Content dump-out.txt | Select-Object -Last 200
           exit 0
 
+      - name: Verify actual portable and installer icon resources
+        shell: pwsh
+        run: |
+          python scripts/acceptance/test-windows-package-icon.py
+          if ($LASTEXITCODE -ne 0) { throw 'Windows icon verification fixtures failed' }
+          python scripts/acceptance/check-windows-package-icon.py --evidence .rivet/acceptance/windows/release-icon.json
+          if ($LASTEXITCODE -ne 0) { throw 'Windows release icon verification failed' }
+
       - name: Collect MSI + portable zip + checksums
         run: |
           VERSION="${GITHUB_REF_NAME#v}"

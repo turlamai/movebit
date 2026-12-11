@@ -126,8 +126,7 @@ def msi_icon(path):
             check(get_string(record, 1, buffer, C.byref(length)), "read ARP property")
             return buffer.value
 
-        name = query("SELECT " + chr(96) + "Value" + chr(96) +
-                     " FROM Property WHERE Property = 'ARPPRODUCTICON'", string)
+        name = query("SELECT `Value` FROM `Property` WHERE `Property` = 'ARPPRODUCTICON'", string)
         require(name == "RivetAppIcon.ico", "MSI ARP icon points to an unexpected resource")
 
         def stream(record):
@@ -140,7 +139,7 @@ def msi_icon(path):
                     return b"".join(chunks)
                 chunks.append(buffer.raw[:length.value])
 
-        return query("SELECT Data FROM Icon WHERE Name = 'RivetAppIcon.ico'", stream)
+        return query("SELECT `Data` FROM `Icon` WHERE `Name` = 'RivetAppIcon.ico'", stream)
     finally:
         close(db)
 
@@ -156,33 +155,40 @@ def main():
     parser.add_argument("--dist", type=Path, default=Path("dist"))
     parser.add_argument("--ico", type=Path, default=Path("assets/icon.ico"))
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--package-only", action="store_true",
+                        help="check the unpacked rivet package; release checks ZIP and MSI")
     args = parser.parse_args()
+    args.evidence.unlink(missing_ok=True)
     source = args.ico.read_bytes()
     expected = ico_frames(source)
-    version = Path("VERSION").read_text(encoding="utf-8").strip()
-    archive = args.dist / f"movebit-{version}-windows-x64.zip"
-    msi = only(args.dist.glob("*.msi"), "MSI")
-    with zipfile.ZipFile(archive) as z:
-        member = only((n for n in z.namelist()
-                       if n.replace("\\", "/").split("/")[-1].lower() == "rivethost.exe"),
-                      "portable RivetHost.exe")
-        with tempfile.TemporaryDirectory() as tmp:
-            exe = Path(tmp) / "RivetHost.exe"
-            exe.write_bytes(z.read(member))
-            compare_frames(expected, pe_frames(exe), "portable EXE")
-    embedded = msi_icon(msi)
-    compare_frames(expected, ico_frames(embedded), "MSI ARP icon")
-    args.evidence.parent.mkdir(parents=True, exist_ok=True)
-    args.evidence.write_text(json.dumps({
-        "portable": archive.name,
-        "msi": msi.name,
+    evidence = {
         "sourceSha256": hashlib.sha256(source).hexdigest(),
         "frameCount": len(expected),
-        "portablePeIcon": "matched",
-        "msiArpIcon": "matched",
         "installedShortcutAndExplorerCache": "not tested",
-    }, indent=2) + "\n", encoding="utf-8")
-    print("Portable EXE and MSI ARP icon match the source ICO")
+    }
+    if args.package_only:
+        exe = args.dist / "movebit-windows-x64" / "RivetHost.exe"
+        compare_frames(expected, pe_frames(exe), "packaged EXE")
+        evidence.update({"packagedPeIcon": "matched", "msiArpIcon": "not tested",
+                         "portablePeIcon": "not tested"})
+    else:
+        version = Path("VERSION").read_text(encoding="utf-8").strip()
+        archive = args.dist / f"movebit-{version}-windows-x64.zip"
+        msi = args.dist / f"movebit-{version}-windows-x64.msi"
+        with zipfile.ZipFile(archive) as z:
+            member = only((n for n in z.namelist()
+                           if n.replace("\\", "/").split("/")[-1].lower() == "rivethost.exe"),
+                          "portable RivetHost.exe")
+            with tempfile.TemporaryDirectory() as tmp:
+                exe = Path(tmp) / "RivetHost.exe"
+                exe.write_bytes(z.read(member))
+                compare_frames(expected, pe_frames(exe), "portable EXE")
+        compare_frames(expected, ico_frames(msi_icon(msi)), "MSI ARP icon")
+        evidence.update({"portable": archive.name, "msi": msi.name,
+                         "portablePeIcon": "matched", "msiArpIcon": "matched"})
+    args.evidence.parent.mkdir(parents=True, exist_ok=True)
+    args.evidence.write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(evidence, indent=2))
 
 
 if __name__ == "__main__":
