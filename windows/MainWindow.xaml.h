@@ -160,6 +160,8 @@ struct MainWindow : MainWindowT<MainWindow> {
   void AcknowledgePendingKinds(std::vector<std::string> const& kinds);
   void ShowCompanionMenu();
   void ConfirmQuit();
+  winrt::fire_and_forget ShowQuitConfirmationAsync();
+  bool quit_confirmation_pending_ = false;
   // Jumps the realized utility window to the About segment (tray 检查更新).
   void ShowAboutSegment();
 };

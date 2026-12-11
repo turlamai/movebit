@@ -146,6 +146,7 @@ MainWindow::MainWindow() {
         }
         if (really_quitting_) return;
         args.Cancel(true);
+        if (quit_confirmation_pending_) return;
         HideToTray();
       });
   Closed([this](IInspectable const&, WindowEventArgs const&) {
@@ -2079,14 +2080,55 @@ void MainWindow::ShowAboutSegment() {
 
 // 退出必须确认（2026-11-15 contract）: quitting stops every reminder.
 void MainWindow::ConfirmQuit() {
-  if (!tray_hint_shown_) tray_hint_shown_ = true;  // no-op parity guard
-  int const answer = ::MessageBoxW(
-      nullptr, winrt::to_hstring(l10n::t("quit.confirmBody")).c_str(),
-      winrt::to_hstring(l10n::t("tray.exit")).c_str(),
-      MB_OKCANCEL | MB_ICONQUESTION);
-  if (answer != IDOK) return;
-  really_quitting_ = true;
-  Close();
+  if (really_quitting_ || quit_confirmation_pending_) return;
+  quit_confirmation_pending_ = true;
+  ShowQuitConfirmationAsync();
+}
+
+winrt::fire_and_forget MainWindow::ShowQuitConfirmationAsync() {
+  auto lifetime = get_strong();
+  bool was_visible = true;
+  bool confirmed = false;
+  try {
+    was_visible = AppWindow().IsVisible();
+    // ContentDialog requires a visible, connected XamlRoot. Reuse the
+    // utility host rather than introducing a second unowned modal window.
+    BringToForeground();
+    auto root = Content().try_as<FrameworkElement>();
+    if (!root || !root.XamlRoot()) {
+      throw std::runtime_error("Quit confirmation XamlRoot is unavailable");
+    }
+
+    Controls::ContentDialog dialog;
+    dialog.XamlRoot(root.XamlRoot());
+    dialog.Title(winrt::box_value(winrt::to_hstring(l10n::t("tray.exit"))));
+    Controls::TextBlock body;
+    body.Text(winrt::to_hstring(l10n::t("quit.confirmBody")));
+    body.TextWrapping(TextWrapping::Wrap);
+    dialog.Content(body);
+    dialog.PrimaryButtonText(winrt::to_hstring(l10n::t("tray.exit")));
+    dialog.CloseButtonText(winrt::to_hstring(l10n::t("dialog.cancel")));
+    // Enter/Escape must not accidentally terminate the companion.
+    dialog.DefaultButton(Controls::ContentDialogButton::Close);
+    auto result = co_await dialog.ShowAsync();
+    confirmed = result == Controls::ContentDialogResult::Primary;
+  } catch (winrt::hresult_error const& error) {
+    ::OutputDebugStringW(error.message().c_str());
+  } catch (...) {
+    ::OutputDebugStringW(L"MoveBit: could not show quit confirmation");
+  }
+
+  quit_confirmation_pending_ = false;
+  // Update handoff may already have requested shutdown while the dialog
+  // was open. Never interfere with that existing close/flush path.
+  if (really_quitting_) co_return;
+  if (confirmed) {
+    really_quitting_ = true;
+    Close();
+  } else if (!was_visible) {
+    // Cancel restores the original tray-only presentation, silently.
+    AppWindow().Hide();
+  }
 }
 
 // The four in-window segments (2026-11-15 辅助窗口): pages stay realized,
