@@ -476,15 +476,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let menuBar {
             // The glyph is the character's bell: droplet at rest, Mubi
             // while a reminder is on screen, moon when quiet or paused.
-            // Swapping reinstalls the status item (rivet's controller owns
-            // the lifecycle); items themselves refresh in place.
+            // Keep the same compact status item when the glyph changes.
+            // Replacing the item can disturb the user's menu-bar placement.
             let state = glyphState(model)
             if state != menuBarGlyphState {
                 menuBarGlyphState = state
-                menuBar.install(icon: glyphImage(state), items: items)
-            } else {
-                menuBar.update(items: items)
+                menuBar.setIcon(glyphImage(state))
             }
+            menuBar.update(items: items)
         } else {
             let controller = RivetMenuBarController()
             let state = glyphState(model)
