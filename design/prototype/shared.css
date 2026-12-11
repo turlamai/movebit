@@ -158,3 +158,6 @@ body { text-autospace: normal; line-break: strict; }
 .pet-character[data-ambient=yawn] .ambient-yawn-mouth{display:block}
 @keyframes ambient-yawn-eyes{0%,100%{transform:scaleY(1)}20%,80%{transform:scaleY(.12)}}
 @media(prefers-reduced-motion:reduce){.pet-character[data-ambient=yawn] .mubi-face .mubi-open-eye{animation:none!important}.pet-character[data-ambient=yawn] .mubi-face>path{opacity:1}.pet-character[data-ambient=yawn] .ambient-yawn-mouth{display:none}}
+
+/* About: one compact card, same semantic rows as both native hosts. */
+.about-card{display:flex;flex-direction:column;gap:12px;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px}.about-card .setting{gap:8px;padding:0;border:0}.about-card .actions{margin:0;gap:16px}.about-card h3{font-size:14px}.about-card .od-field{min-width:0}
