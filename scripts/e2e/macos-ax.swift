@@ -84,6 +84,36 @@ do{
     try require(pressFirst(main,tab),"segment button \(tab) pressable")
     _ = try wait{contains(main,marker) ? true:nil}
     if tab == "Settings" { try requireNoDuplicateTitle() }
+    if tab == "About" {
+      for text in ["Current version", "Check updates automatically", "Check for updates",
+                   "Website", "Report an Issue", "Data location"] {
+        _ = try wait { contains(main,text) ? true : nil }
+      }
+      func updateSwitch() -> AXUIElement? {
+        walk(main).first { str($0,"AXIdentifier") == "about.autoUpdate" }
+      }
+      func switchValue() -> Int? {
+        guard let element = updateSwitch() else { return nil }
+        return (attr(element,kAXValueAttribute) as? NSNumber)?.intValue
+      }
+      // The isolated seed pins automatic updates off. Verify the real
+      // SwiftUI control's accessibility and action, not a static label.
+      let toggle = try wait { updateSwitch() }
+      _ = try wait { switchValue() == 0 ? true : nil }
+      try require(press(toggle),"About auto-update switch pressable")
+      _ = try wait { switchValue() == 1 && contains(main,"Saved") ? true : nil }
+      try require(press(try wait { updateSwitch() }),"restore isolated auto-update setting")
+      _ = try wait { switchValue() == 0 ? true : nil }
+      try JSONSerialization.data(withJSONObject:snap(main),options:.prettyPrinted)
+        .write(to:out.appendingPathComponent("about-accessibility.json"))
+      let aboutCapture = Process()
+      aboutCapture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+      aboutCapture.arguments = ["-x",out.appendingPathComponent("about-page.png").path]
+      try aboutCapture.run()
+      aboutCapture.waitUntilExit()
+      try require(aboutCapture.terminationStatus == 0,"About screenshot captured")
+      eprint("step: About switch toggled and restored")
+    }
     eprint("step: segment \(tab) ok")
   }
   try require(pressFirst(main,"Today"),"segment button Today pressable")
@@ -132,7 +162,7 @@ do{
   try require(resolved,"invitation Done resolves the invitation")
   eprint("step: all assertions passed")
   try JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility.json"))
-  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","native MoveBit window title without duplicate Today or Settings content title","four segments reachable and responsive","invitation delivered on the pet and resolved by its Done button","invitation panel and Done/pat controls fit within the primary display before and after petting","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
+  try JSONSerialization.data(withJSONObject:["platform":"macos","actions":["launch:isolated-config","press:segments","press:pet","press:invitation-done"],"assertions":["packaged SwiftUI window activated","native MoveBit window title without duplicate Today or Settings content title","four segments reachable and responsive","About page exposes version, update, links and data location; automatic update switch toggled and restored","invitation delivered on the pet and resolved by its Done button","invitation panel and Done/pat controls fit within the primary display before and after petting","pet surface announces petting never records completion","full localized reaction caption exposed","companion menu reachable during reaction","RVT1 backend activity state reached native accessibility tree"]],options:.prettyPrinted).write(to:out.appendingPathComponent("interaction-trace.json"))
   guard NSRunningApplication(processIdentifier:pid)?.terminate()==true else{throw E.failure("termination rejected")}
 }catch{
   try? JSONSerialization.data(withJSONObject:snap(app),options:.prettyPrinted).write(to:out.appendingPathComponent("accessibility-failure.json"))

@@ -851,6 +851,8 @@ private struct AboutSegment: View {
                     set: { model.saveConfig(model.config.with(auto_check_updates: $0)) }))
                     .labelsHidden()
                     .disabled(!model.ready)
+                    .accessibilityLabel(L10n.t("about.autoUpdate"))
+                    .accessibilityIdentifier("about.autoUpdate")
             }
 
             aboutRow(label: L10n.t("about.checkUpdates"), hint: updateHint,
