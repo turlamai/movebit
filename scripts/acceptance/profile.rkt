@@ -5,13 +5,13 @@
 (command-line
  #:args (action directory)
  (match action
-   ["seed"
+   [(or "seed" "seed-zh")
     (unless (save-config directory
                         (struct-copy reminder-config (default-config)
-                                     [welcome-shown #t] [language "en"]
+                                     [welcome-shown #t] [language (if (string=? action "seed-zh") "zh" "en")]
                                      [sound-enabled #f] [auto-check-updates #f]))
       (error 'acceptance-profile "could not initialize the isolated SQLite profile"))]
    ["position"
     (define c (load-config directory))
     (printf "~a ~a\n" (reminder-config-companion-free-x c) (reminder-config-companion-free-y c))]
-   [_ (error 'acceptance-profile "expected seed or position")]))
+   [_ (error 'acceptance-profile "expected seed, seed-zh or position")]))

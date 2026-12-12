@@ -837,85 +837,101 @@ private struct SettingsSegment: View {
 
 private struct AboutSegment: View {
     @EnvironmentObject var model: MoveBitModel
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(L10n.t("upd.currentVersion", RivetGeneratedConfig.version))
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 14, weight: .semibold))
                 .foregroundColor(Palette.inkPrimary)
+
+            aboutRow(label: L10n.t("about.autoUpdate"),
+                     hint: L10n.t("about.autoUpdateHint")) {
+                Toggle(L10n.t("about.autoUpdate"), isOn: Binding(
+                    get: { model.config.auto_check_updates },
+                    set: { model.saveConfig(model.config.with(auto_check_updates: $0)) }))
+                    .labelsHidden()
+                    .disabled(!model.ready)
+                    .accessibilityLabel(L10n.t("about.autoUpdate"))
+                    .accessibilityIdentifier("about.autoUpdate")
+            }
+
+            aboutRow(label: L10n.t("about.checkUpdates"), hint: updateHint,
+                     warning: model.updatePhase == .failed) {
+                VStack(alignment: .trailing, spacing: 4) {
+                    Button(updateButtonLabel, action: model.handleUpdateButton)
+                        .disabled(!updateButtonEnabled || !model.ready)
+                    if model.updatePhase == .downloading {
+                        ProgressView(value: Double(model.updatePercent), total: 100)
+                            .frame(width: 96)
+                        Button(L10n.t("upd.actionCancel")) {
+                            model.cancelUpdateDownload()
+                        }
+                    }
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 16) {
+                    quietLink(L10n.t("about.website"),
+                              URL(string: "https://movebit.jrtx.site")!)
+                    quietLink(L10n.t("about.reportIssue"),
+                              URL(string: "https://github.com/turlamai/movebit/issues")!)
+                }
+                Text(L10n.t("about.license"))
+                    .font(.system(size: 12))
+                    .foregroundColor(Palette.inkMuted)
+            }
+
+            aboutRow(label: L10n.t("about.dataFolder"), hint: model.dataDir) {
+                Button(L10n.t("about.dataFolder")) {
+                    AppDelegate.shared?.revealDataLocation()
+                }
+                .disabled(model.dataDir.isEmpty)
+                .fixedSize(horizontal: true, vertical: false)
+            }
             Text(L10n.t("ob.privacy"))
                 .font(.system(size: 12))
-                .foregroundColor(Palette.inkSecondary)
+                .foregroundColor(Palette.inkMuted)
 
-            HStack(spacing: 10) {
-                Button(action: model.handleUpdateButton) {
-                    Text(updateButtonLabel)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(colorScheme == .dark
-                                         ? Color(hex: "#241C16")
-                                         : Palette.appBg)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                }
-                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.accent))
-                .buttonStyle(.plain)
-                .disabled(!updateButtonEnabled)
-                .opacity(updateButtonEnabled ? 1 : 0.5)
-
-                quietLink(L10n.t("about.website"),
-                          URL(string: "https://movebit.jrtx.site")!)
-                quietLink(L10n.t("about.reportIssue"),
-                          URL(string: "https://github.com/turlamai/movebit/issues")!)
-                Button {
-                    AppDelegate.shared?.revealDataLocation()
-                } label: {
-                    Text(L10n.t("about.dataFolder"))
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Palette.inkSecondary)
-                }
-                .buttonStyle(.plain)
-                Spacer()
-            }
-
-            if model.updatePhase == .downloading {
-                HStack(spacing: 10) {
-                    ProgressView(value: Double(model.updatePercent), total: 100)
-                        .frame(maxWidth: 160)
-                    Text("\(model.updatePercent)%")
-                        .font(.system(size: 12))
-                        .foregroundColor(Palette.inkSecondary)
-                    Button(L10n.t("upd.actionCancel")) {
-                        model.cancelUpdateDownload()
-                    }
-                    .buttonStyle(.plain)
+            if !model.configStatus.isEmpty {
+                Text(model.configStatus)
                     .font(.system(size: 12))
                     .foregroundColor(Palette.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 16).fill(Palette.cardBg))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Palette.cardBorder, lineWidth: 1))
+    }
+
+    private func aboutRow<Control: View>(label: String, hint: String,
+                                         warning: Bool = false,
+                                         @ViewBuilder control: () -> Control) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.system(size: 13))
+                    .foregroundColor(Palette.inkPrimary)
+                if !hint.isEmpty {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundColor(warning ? Palette.pausedOrange : Palette.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .textSelection(.enabled)
                 }
             }
-
-            if !updateHint.isEmpty {
-                Text(updateHint)
-                    .font(.system(size: 12))
-                    .foregroundColor(model.updatePhase == .failed
-                                     ? Palette.pausedOrange : Palette.inkMuted)
-                    .multilineTextAlignment(.leading)
-                    // Failure text must leave the screen with the user —
-                    // selectable, so it can be copied into a bug report.
-                    .textSelection(.enabled)
-            }
-
-            Text("\(L10n.t("about.autoUpdate")) · \(L10n.t("about.autoUpdateHint")) \(L10n.t("about.license"))")
-                .font(.system(size: 12))
-                .foregroundColor(Palette.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            control()
         }
     }
 
     private func quietLink(_ label: String, _ url: URL) -> some View {
         Link(label, destination: url)
-            .font(.system(size: 12, weight: .medium))
-            .foregroundColor(Palette.inkSecondary)
+            .font(.system(size: 12))
+            .foregroundColor(Palette.accent)
     }
 
     private var updateButtonLabel: String {
