@@ -292,115 +292,115 @@ public struct RivetAPI: Sendable {
     }
 
     public func abandon_cue(id: Int64) async throws -> Void {
-        let rivetResult = try await client.call("abandon-cue", arguments: [encode_Int64(id)])
+        let rivetResult = try await self.client.call("abandon-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
     }
     public func acknowledge_cue(id: Int64) async throws -> Void {
-        let rivetResult = try await client.call("acknowledge-cue", arguments: [encode_Int64(id)])
+        let rivetResult = try await self.client.call("acknowledge-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
     }
     public func acknowledge_cue_confirmed(id: Int64, kinds: [RivetTypes.ReminderKind]) async throws -> [RivetTypes.ReminderKind] {
-        let rivetResult = try await client.call("acknowledge-cue-confirmed", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
+        let rivetResult = try await self.client.call("acknowledge-cue-confirmed", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
         return try decode__List_ReminderKind_(rivetResult)
     }
     public func acknowledge_cue_kinds(id: Int64, kinds: [RivetTypes.ReminderKind]) async throws -> Void {
-        let rivetResult = try await client.call("acknowledge-cue-kinds", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
+        let rivetResult = try await self.client.call("acknowledge-cue-kinds", arguments: [encode_Int64(id), encode__List_ReminderKind_(kinds)])
         return try decode_Void(rivetResult)
     }
     public func check_updates() async throws -> RivetTypes.UpdateCheck {
-        let rivetResult = try await client.call("check-updates", arguments: [])
+        let rivetResult = try await self.client.call("check-updates", arguments: [])
         return try decode_UpdateCheck(rivetResult)
     }
     public func cue_displayed(id: Int64) async throws -> Void {
-        let rivetResult = try await client.call("cue-displayed", arguments: [encode_Int64(id)])
+        let rivetResult = try await self.client.call("cue-displayed", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
     }
     public func dismiss_cue(id: Int64) async throws -> Void {
-        let rivetResult = try await client.call("dismiss-cue", arguments: [encode_Int64(id)])
+        let rivetResult = try await self.client.call("dismiss-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
     }
     public func flush_now() async throws -> Void {
-        let rivetResult = try await client.call("flush-now", arguments: [])
+        let rivetResult = try await self.client.call("flush-now", arguments: [])
         return try decode_Void(rivetResult)
     }
     public func get_autostart() async throws -> Bool {
-        let rivetResult = try await client.call("get-autostart", arguments: [])
+        let rivetResult = try await self.client.call("get-autostart", arguments: [])
         return try decode_Bool(rivetResult)
     }
     public func get_data_dir() async throws -> String {
-        let rivetResult = try await client.call("get-data-dir", arguments: [])
+        let rivetResult = try await self.client.call("get-data-dir", arguments: [])
         return try decode_String(rivetResult)
     }
     public func get_diagnostics() async throws -> String {
-        let rivetResult = try await client.call("get-diagnostics", arguments: [])
+        let rivetResult = try await self.client.call("get-diagnostics", arguments: [])
         return try decode_String(rivetResult)
     }
     public func get_history(days: Int64) async throws -> [RivetTypes.DayStats] {
-        let rivetResult = try await client.call("get-history", arguments: [encode_Int64(days)])
+        let rivetResult = try await self.client.call("get-history", arguments: [encode_Int64(days)])
         return try decode__List_DayStats_(rivetResult)
     }
     public func get_sync_dir() async throws -> String {
-        let rivetResult = try await client.call("get-sync-dir", arguments: [])
+        let rivetResult = try await self.client.call("get-sync-dir", arguments: [])
         return try decode_String(rivetResult)
     }
     public func get_update_state() async throws -> RivetTypes.UpdateState {
-        let rivetResult = try await client.call("get-update-state", arguments: [])
+        let rivetResult = try await self.client.call("get-update-state", arguments: [])
         return try decode_UpdateState(rivetResult)
     }
     public func initialize() async throws -> Void {
-        let rivetResult = try await client.call("initialize", arguments: [])
+        let rivetResult = try await self.client.call("initialize", arguments: [])
         return try decode_Void(rivetResult)
     }
     public func pause_1h() async throws -> Void {
-        let rivetResult = try await client.call("pause-1h", arguments: [])
+        let rivetResult = try await self.client.call("pause-1h", arguments: [])
         return try decode_Void(rivetResult)
     }
     public func prepare_update_install() async throws -> String {
-        let rivetResult = try await client.call("prepare-update-install", arguments: [])
+        let rivetResult = try await self.client.call("prepare-update-install", arguments: [])
         return try decode_String(rivetResult)
     }
     public func resume() async throws -> Void {
-        let rivetResult = try await client.call("resume", arguments: [])
+        let rivetResult = try await self.client.call("resume", arguments: [])
         return try decode_Void(rivetResult)
     }
     public func set_autostart(enabled: Bool) async throws -> Void {
-        let rivetResult = try await client.call("set-autostart", arguments: [encode_Bool(enabled)])
+        let rivetResult = try await self.client.call("set-autostart", arguments: [encode_Bool(enabled)])
         return try decode_Void(rivetResult)
     }
     public func set_config(value: RivetTypes.ReminderConfig) async throws -> Void {
-        let rivetResult = try await client.call("set-config", arguments: [encode_ReminderConfig(value)])
+        let rivetResult = try await self.client.call("set-config", arguments: [encode_ReminderConfig(value)])
         return try decode_Void(rivetResult)
     }
     public func set_data_dir(path: String) async throws -> Void {
-        let rivetResult = try await client.call("set-data-dir", arguments: [encode_String(path)])
+        let rivetResult = try await self.client.call("set-data-dir", arguments: [encode_String(path)])
         return try decode_Void(rivetResult)
     }
     public func set_host_capability(character_surface_supported: Bool, reduce_motion: Bool) async throws -> Void {
-        let rivetResult = try await client.call("set-host-capability", arguments: [encode_Bool(character_surface_supported), encode_Bool(reduce_motion)])
+        let rivetResult = try await self.client.call("set-host-capability", arguments: [encode_Bool(character_surface_supported), encode_Bool(reduce_motion)])
         return try decode_Void(rivetResult)
     }
     public func set_install_dir(path: String) async throws -> Void {
-        let rivetResult = try await client.call("set-install-dir", arguments: [encode_String(path)])
+        let rivetResult = try await self.client.call("set-install-dir", arguments: [encode_String(path)])
         return try decode_Void(rivetResult)
     }
     public func set_quiet(enabled: Bool) async throws -> Void {
-        let rivetResult = try await client.call("set-quiet", arguments: [encode_Bool(enabled)])
+        let rivetResult = try await self.client.call("set-quiet", arguments: [encode_Bool(enabled)])
         return try decode_Void(rivetResult)
     }
     public func set_sync_dir(path: String) async throws -> Void {
-        let rivetResult = try await client.call("set-sync-dir", arguments: [encode_String(path)])
+        let rivetResult = try await self.client.call("set-sync-dir", arguments: [encode_String(path)])
         return try decode_Void(rivetResult)
     }
     public func set_system_inactive(enabled: Bool) async throws -> Void {
-        let rivetResult = try await client.call("set-system-inactive", arguments: [encode_Bool(enabled)])
+        let rivetResult = try await self.client.call("set-system-inactive", arguments: [encode_Bool(enabled)])
         return try decode_Void(rivetResult)
     }
     public func snooze_cue(id: Int64) async throws -> Void {
-        let rivetResult = try await client.call("snooze-cue", arguments: [encode_Int64(id)])
+        let rivetResult = try await self.client.call("snooze-cue", arguments: [encode_Int64(id)])
         return try decode_Void(rivetResult)
     }
     public func start_update_download() async throws -> Void {
-        let rivetResult = try await client.call("start-update-download", arguments: [])
+        let rivetResult = try await self.client.call("start-update-download", arguments: [])
         return try decode_Void(rivetResult)
     }
 
