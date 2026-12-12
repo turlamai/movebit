@@ -33,4 +33,4 @@
      #hasheq((id . macos-native-ui) (kind . native-ui) (platforms . (macos))
              (command . ("bash" "scripts/e2e/e2e-macos.sh"))
              (timeout-seconds . 600)
-             (evidence . (".rivet/acceptance/macos/interaction-trace.json" ".rivet/acceptance/macos/accessibility.json"))))))
+             (evidence . (".rivet/acceptance/macos/interaction-trace.json" ".rivet/acceptance/macos/accessibility.json" ".rivet/acceptance/macos/about-page.png" ".rivet/acceptance/macos/about-accessibility.json" ".rivet/acceptance/macos/zh/about-page.png" ".rivet/acceptance/macos/zh/about-accessibility.json"))))))

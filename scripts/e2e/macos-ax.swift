@@ -64,6 +64,37 @@ do{
   guard AXIsProcessTrusted() else{throw E.failure("accessibility unavailable")}
   eprint("step: windows")
   let windows:[AXUIElement]=try wait{let ws=liveWindows();return (ws.isEmpty == false) ? ws : nil}
+  if a.contains("--about-zh-only") {
+    let main = try wait { liveWindows().first { contains($0,"今日活跃") } }
+    try require(str(main,kAXTitleAttribute) == "MoveBit","native window title is MoveBit")
+    try require(pressFirst(main,"关于","AXButton"),"Chinese About segment pressable")
+    for text in ["当前版本", "自动检查更新", "检查更新", "官网", "问题反馈", "数据位置"] {
+      _ = try wait { contains(main,text) ? true : nil }
+    }
+    func updateSwitch() -> AXUIElement? {
+      walk(main).first { str($0,"AXIdentifier") == "about.autoUpdate" }
+    }
+    func switchValue() -> Int? {
+      guard let element = updateSwitch() else { return nil }
+      return (attr(element,kAXValueAttribute) as? NSNumber)?.intValue
+    }
+    _ = try wait { switchValue() == 0 ? true : nil }
+    try require(press(try wait { updateSwitch() }),"Chinese About update switch pressable")
+    _ = try wait { switchValue() == 1 && contains(main,"已保存") ? true : nil }
+    try require(press(try wait { updateSwitch() }),"restore Chinese update setting")
+    _ = try wait { switchValue() == 0 ? true : nil }
+    try JSONSerialization.data(withJSONObject:snap(main),options:.prettyPrinted)
+      .write(to:out.appendingPathComponent("about-accessibility.json"))
+    let capture = Process()
+    capture.executableURL = URL(fileURLWithPath:"/usr/sbin/screencapture")
+    capture.arguments = ["-x",out.appendingPathComponent("about-page.png").path]
+    try capture.run()
+    capture.waitUntilExit()
+    try require(capture.terminationStatus == 0,"Chinese About screenshot captured")
+    eprint("step: Chinese About switch toggled and restored")
+    guard NSRunningApplication(processIdentifier:pid)?.terminate()==true else{throw E.failure("termination rejected")}
+    exit(0)
+  }
   eprint("step: main window")
   let main=try wait{windows.first{contains($0,"Active today")} ?? nil}
   eprint("step: native titlebar")
