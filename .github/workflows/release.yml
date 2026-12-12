@@ -15,7 +15,7 @@ env:
   # v0.17.0 release commit. Family policy: rivet is consumed as a package
   # (this pin install), never as a linked source checkout — keeps local
   # and release builds reproducible against one revision.
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  RIVET_PIN: f9773fd35c8baecec0b27203b1cb31d8b59bda88
 jobs:
   validate:
     name: Validate release tag

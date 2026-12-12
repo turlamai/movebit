@@ -11,7 +11,7 @@ env:
   # Exact rivet pin, in lockstep with ci.yml and release.yml: the v0.17.0
   # release commit (recursive (List <Enum>) wire decoding — movebit issue
   # #151 / rivet #480).
-  RIVET_PIN: 0db8b76396f70dde6d0a9c7935a0bd91d8c066f3
+  RIVET_PIN: f9773fd35c8baecec0b27203b1cb31d8b59bda88
 concurrency:
   # Superseded PR runs may be cancelled; main checks must finish for each SHA.
   group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
