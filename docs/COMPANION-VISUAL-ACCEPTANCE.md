@@ -49,3 +49,7 @@ On an isolated interactive test desktop only, add `-InteractiveSmoke` to exercis
 ## Release decision
 
 Attach evidence and a pass/fail/not-run result for each applicable scenario. Any observed menu obstruction, truncated localized caption, broken art, or accidental reminder completion blocks visual sign-off. Do not describe unexecuted checks as passed. A human visual review is required for character appeal; syntax validation cannot assess cuteness.
+
+### Windows quit confirmation (#220; pending real desktop verification)
+
+From the installed native app, test both the notification-area menu and Mubi context menu, with the utility window visible and hidden. Expect one WinUI ContentDialog with the localized exit title, reminder warning, Cancel as default, and explicit Quit. Verify light/dark and Chinese/English, Enter on default and Escape both cancel, a hidden utility window returns to hidden, repeated exit requests do not stack dialogs, reminders remain active after cancel, and explicit Quit exits with the existing flush path. Verify restart-to-install still bypasses user confirmation. Capture real before/after screenshots and process state; a build or legacy acceptance-mode window close alone is not evidence of these scenarios.

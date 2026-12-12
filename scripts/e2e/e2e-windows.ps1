@@ -62,6 +62,8 @@ using System.Runtime.InteropServices;
 public static class MovebitVisualProbe {
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string name);
   [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+  [DllImport("user32.dll", SetLastError=true)] public static extern bool PostMessage(IntPtr hwnd, uint msg, UIntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr hwnd, int command);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
@@ -144,7 +146,54 @@ public static class MovebitVisualProbe {
         Save-Desktop 'companion-pat-restored.png'
         [ordered]@{platform='windows';scenario='idle-pat';actions=@('launch:isolated-config','desktop:pet-click');assertions=@('native opaque hit target','reaction frame expanded within monitor work area','idle frame restored within monitor work area');before=$before;reaction=$reaction;restored=$restored} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'interactive-smoke.json') -Encoding utf8
       } finally { [void][MovebitVisualProbe]::SetCursorPos($saved.X,$saved.Y) }
+
+      # Exercise Rivet's real tray WM_COMMAND dispatch (Exit=12 in TrayIcon.h),
+      # followed by real WinUI automation. This is not a physical tray click.
+      $hostHwnd=[IntPtr]$window.Current.NativeWindowHandle
+      [uint32]$hostPid=0
+      [void][MovebitVisualProbe]::GetWindowThreadProcessId($hostHwnd,[ref]$hostPid)
+      if($hostPid -ne $process.Id){throw 'Quit smoke: wrong host HWND'}
+      function Request-Quit {
+        if(-not [MovebitVisualProbe]::PostMessage($hostHwnd,0x111,[UIntPtr]12,[IntPtr]::Zero)){throw 'Could not dispatch tray Exit command'}
+        [void](Wait-Until 'WinUI quit warning' { Contains-Text $window 'You will no longer receive reminders after quitting.' } 20)
+      }
+      function Find-QuitButton([string]$Name) {
+        $nameCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$Name)
+        $buttonCondition=[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button)
+        $both=[System.Windows.Automation.AndCondition]::new($nameCondition,$buttonCondition)
+        $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants,$both)
+      }
+      function Invoke-QuitButton([string]$Name) {
+        $button=Wait-Until "WinUI dialog button $Name" { Find-QuitButton $Name } 10
+        if($button.Current.IsOffscreen -or -not $button.Current.IsEnabled){throw "Dialog button $Name not actionable"}
+        $pattern=$button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+        ([System.Windows.Automation.InvokePattern]$pattern).Invoke()
+      }
+      Request-Quit
+      Save-Desktop 'quit-confirmation-visible.png'
+      Save-Snapshot $window (Join-Path $output 'quit-confirmation-accessibility.json')
+      # A second request while the dialog is open must not stack a modal.
+      if(-not [MovebitVisualProbe]::PostMessage($hostHwnd,0x111,[UIntPtr]12,[IntPtr]::Zero)){throw 'Could not dispatch repeated Exit'}
+      Invoke-QuitButton 'Cancel'
+      [void](Wait-Until 'visible dialog dismissed' { -not (Contains-Text $window 'You will no longer receive reminders after quitting.') } 10)
+      $process.Refresh()
+      if($process.HasExited -or -not [MovebitVisualProbe]::IsWindowVisible($hostHwnd)){throw 'Cancel changed visible host lifecycle'}
+      # Set up the hidden host directly; the acceptance-mode WM_CLOSE hook
+      # deliberately terminates, so it cannot stand in for normal HideToTray.
+      [void][MovebitVisualProbe]::ShowWindowAsync($hostHwnd,0)
+      [void](Wait-Until 'hidden host setup' { -not [MovebitVisualProbe]::IsWindowVisible($hostHwnd) } 10)
+      Request-Quit
+      Save-Desktop 'quit-confirmation-hidden-host.png'
+      Invoke-QuitButton 'Cancel'
+      [void](Wait-Until 'cancel restored hidden host' { -not [MovebitVisualProbe]::IsWindowVisible($hostHwnd) } 10)
+      $process.Refresh()
+      if($process.HasExited){throw 'Hidden host cancel terminated MoveBit'}
+      Request-Quit
+      Invoke-QuitButton 'Quit MoveBit'
+      [void](Wait-Until 'confirmed quit exits process' {$process.Refresh();$process.HasExited} 30)
+      if($process.ExitCode -ne 0){throw "Confirmed quit returned $($process.ExitCode)"}
+      [ordered]@{platform='windows';scenario='quit-confirmation';actions=@('tray-command:exit','repeat:exit','uia:cancel','setup:hidden-host','tray-command:exit','uia:cancel','tray-command:exit','uia:quit');assertions=@('native warning and explicit buttons','cancel retains visible process','cancel restores hidden host','confirmed quit exits successfully')} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $output 'quit-confirmation-smoke.json') -Encoding utf8
     }
   }
-  $pattern=$window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern);([System.Windows.Automation.WindowPattern]$pattern).Close();[void](Wait-Until 'process exit' {$process.Refresh();$process.HasExited} 30)
+  if(-not $process.HasExited){$pattern=$window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern);([System.Windows.Automation.WindowPattern]$pattern).Close();[void](Wait-Until 'process exit' {$process.Refresh();$process.HasExited} 30)}
 } finally { $env:MOVEBIT_DATA_DIR=$oldData;$env:MOVEBIT_BOOTSTRAP_DIR=$oldBootstrap;$env:MOVEBIT_ACCEPTANCE=$oldAcceptance;$env:MOVEBIT_VISUAL_ACCEPTANCE=$oldVisual;if($process -and -not $process.HasExited){Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue};if($process){$process.Dispose()} }
